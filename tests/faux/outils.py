@@ -18,8 +18,12 @@ docker ou star_caller.py. Les variables FAUX_* reglent une execution :
   FAUX_D6          diplotype rendu par Cyrius              (defaut *1/*2)
   FAUX_D6_FILTRE   filtre que Cyrius lui attache           (defaut PASS)
   FAUX_PANNE       defaillance a simuler : sort_tue, index_tue, collate,
-                   optitype, vcf_illisible, quickcheck, d6_illisible
+                   optitype, vcf_illisible, quickcheck, d6_illisible,
+                   reheader, index_s
   FAUX_VCF         defaut du fichier de variants : sans_ad
+  FAUX_CONTIGS     nommage et assemblage de l'alignement : sans_prefixe
+                   (GRCh38 en « 1 … MT »), grch37 (« chr1 », longueurs d'un
+                   autre assemblage), b37 (« 1 … MT », memes longueurs)
   FAUX_JOURNAL     fichier ou chaque appel inscrit sa ligne de commande
 """
 import gzip
@@ -66,10 +70,29 @@ def contigs():
     return vus
 
 
+def longueurs():
+    sys.path.insert(0, os.path.join(RACINE, "bin"))
+    import contigs as module
+    return module.GRCH38
+
+
+def nom_alignement(contig):
+    """Le nom du contig dans l'alignement double, selon FAUX_CONTIGS."""
+    if os.environ.get("FAUX_CONTIGS", "") not in ("sans_prefixe", "b37"):
+        return contig
+    return "MT" if contig == "chrM" else contig[3:]
+
+
 def entete(alignement=""):
+    mode = os.environ.get("FAUX_CONTIGS", "")
+    grch38 = longueurs()
     lignes = ["@HD\tVN:1.6\tSO:coordinate"]
-    for c in contigs():
-        lignes.append("@SQ\tSN:%s\tLN:300000000" % c)
+    # Un alignement porte tous les contigs de sa reference, pas seulement ceux
+    # que visent les ressources du module.
+    for c in contigs() + [c for c in grch38 if c not in contigs()]:
+        # Un autre assemblage porte les memes noms et d'autres longueurs.
+        ln = int(grch38[c]) + (1000 if mode in ("grch37", "b37") else 0)
+        lignes.append("@SQ\tSN:%s\tLN:%d" % (nom_alignement(c), ln))
     lignes.append("@SQ\tSN:HLA-A*01:01:01:01\tLN:3503")
     sm = os.environ.get("FAUX_SM", "HG00699")
     if sm == "fichier":
@@ -92,12 +115,28 @@ def samtools(a):
         elif "-c" in a:
             print(1000)
         elif "-b" in a:
+            # Comme le vrai : une region sur un contig que l'alignement ne
+            # porte pas ne rend aucune lecture. Les contigs demandes et
+            # inconnus de l'en-tete sont notes, pour qui veut le verifier.
+            connus = {l.split("\t")[1][3:] for l in entete().split("\n")
+                      if l.startswith("@SQ")}
+            with open(apres(a, "-L"), encoding="utf-8") as fh:
+                demandes = {l.split("\t")[0] for l in fh if l.strip()}
+            journal("contigs_inconnus", sorted(demandes - connus))
             ecrire(apres(a, "-o"), b"alignement extrait")
         else:
             sys.stdout.write("flux")
         return 0
     if cmd == "quickcheck":
         return 1 if PANNE == "quickcheck" else 0
+    if cmd == "reheader":
+        if PANNE == "reheader":
+            return 1
+        # Comme le vrai : l'alignement sort sur la sortie standard, avec
+        # l'en-tete qu'on lui donne.
+        with open(a[-2], encoding="utf-8") as fh:
+            sys.stdout.write("alignement renomme\n" + fh.read())
+        return 0
     if cmd == "sort":
         sortie = apres(a, "-o")
         if PANNE == "sort_tue":
@@ -178,7 +217,11 @@ def bcftools(a):
     if cmd == "view" and "-R" in a:
         # Le fichier de qualification est deja restreint aux regions utiles.
         if "-s" not in a:
-            shutil.copyfile(a[-1], apres(a, "-o"))
+            if "-o" in a:
+                shutil.copyfile(a[-1], apres(a, "-o"))
+            else:
+                for l in lignes_vcf(a[-1]):
+                    sys.stdout.write(l)
             return 0
         # Comme le vrai : une colonne demandee et absente est une erreur, et
         # la sortie ne porte que la colonne demandee.
@@ -194,6 +237,18 @@ def bcftools(a):
                     return 1
                 garde = c.index(nom)
             sys.stdout.write("\t".join(c[:9] + [c[garde]]) + "\n")
+        return 0
+    if cmd == "index" and "-s" in a and PANNE == "index_s":
+        sys.stderr.write("faux bcftools : index illisible\n")
+        return 1
+    if cmd == "index" and "-s" in a:
+        # Comme le vrai : les contigs qui portent des enregistrements.
+        vus = []
+        for l in lignes_vcf(a[-1]):
+            c = l.split("\t", 1)[0]
+            if not l.startswith("#") and c not in vus:
+                vus.append(c)
+                print("%s\t.\t1" % c)
         return 0
     if cmd == "index":
         ecrire(a[-1] + ".tbi", b"index")
@@ -267,6 +322,9 @@ def docker(a):
 
 def cyrius(a):
     d = apres(a, "-o")
+    # L'alignement que Cyrius recoit, pour qui veut verifier lequel.
+    with open(apres(a, "-m"), encoding="utf-8") as fh:
+        journal("manifeste_cyrius", [fh.read().strip()])
     with open(os.path.join(d, "x.tsv"), "w", encoding="utf-8") as fh:
         fh.write("Sample\tGenotype\tFilter\n")
         fh.write("x\t%s\t%s\n" % (os.environ.get("FAUX_D6", "*1/*2"),

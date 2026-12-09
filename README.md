@@ -85,6 +85,7 @@ protocole de revalidation sont dans `doc/VALIDATION.md`.
 | MT-RNR1, porteurs réels de m.1095T>C | **2 sur 2** rendus à risque, « éviter les aminosides » au compte rendu | 4.1 |
 | Domaine de validité en couverture | aucun allèle à conséquence clinique perdu jusqu'à 18 × ; neuf faux appels à 11 × | 3.4 |
 | Indépendance au variant caller | 103 683 positions, 99,924 % ; aucun écart de phénotype ni de recommandation sur 29 génomes | 3.5 |
+| Contigs sans préfixe, `1` … `MT` | 10 génomes : mêmes tables qu'en `chr1`, 0 écart sur 15 fichiers par génome | 3.13 |
 | Mélange d'échantillons | refusé à 30 %, **non détecté à 20 %** : un contrôle de contamination reste nécessaire en amont | 3.7 |
 | Débit, 24 cœurs | 51 génomes par heure par la recette Nextflow, 39 par le lot à six | 3.10 |
 
@@ -157,8 +158,9 @@ déclare les cœurs et la mémoire mesurés. Les options complètes sont dans
 | Entrée | Contrainte |
 |---|---|
 | Alignement | CRAM ou BAM indexé, GRCh38, le même que celui du rendu diagnostique |
-| Variants | VCF GRCh38, avec `GT`, `GQ` et `AD` ; s'il porte plusieurs échantillons, `--echantillon` nomme la colonne lue |
+| Variants | VCF GRCh38 compressé et indexé, avec `GT`, `GQ` et `AD` ; s'il porte plusieurs échantillons, `--echantillon` nomme la colonne lue |
 | Référence | FASTA indexé, celle de l'alignement, obligatoire pour un CRAM |
+| Contigs | nommés `chr1` … `chrM` ou `1` … `MT`, dans l'un et l'autre fichier ; un autre assemblage est refusé sur la longueur de ses contigs |
 
 | Code | Signification |
 |---|---|
@@ -182,10 +184,10 @@ génotypes, en amont.
 ## Structure du dépôt
 
 ```
-bin/            les douze scripts du pipeline
+bin/            les treize scripts du pipeline
 ressources/     les ressources figées, lues à l'exécution (dont les traductions CPIC)
 outils/         les générateurs de ressources, les contrôles, les hooks
-tests/          491 cas, vérifiés par mutation testing
+tests/          535 cas, vérifiés par mutation testing
 doc/            mode d'emploi, flux de fichiers, dossier de validation, glossaire, figures
 env/            dépendances Python, digests des conteneurs, image PyPGx
 exemples/       un manifeste type, un fichier d'identité type, une recette Nextflow

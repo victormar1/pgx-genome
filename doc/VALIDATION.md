@@ -18,7 +18,8 @@ dit comment la refaire.
 | Changement de variant caller | 103 683 positions, 99,924 % ; aucun écart de phénotype ni de recommandation sur 29 génomes rejoués | 3.5 |
 | Répétabilité | trois exécutions d'un même génome, aucun écart | 3.2 |
 | Fichier de variants à plusieurs échantillons | 4 génomes lus en fusion, en appel conjoint GATK et DRAGEN, en trio : tables identiques au fichier individuel ou à la colonne extraite à la main ; MT-RNR1 non rendu depuis un appel conjoint | 3.12 |
-| Code | 491 cas de test ; 348 mutants, 348 tués | 3.6 |
+| Contigs sans préfixe | 10 génomes lus en `1` … `MT` : mêmes tables qu'en `chr1` ; Cyrius identique sur extraction et sur alignement entier | 3.13 |
+| Code | 535 cas de test ; 395 mutants, 395 tués | 3.6 |
 | Débit | 51 génomes par heure sur 24 cœurs | 3.10 |
 
 **Les trois limites qui engagent une plateforme** : un mélange d'échantillons de
@@ -35,7 +36,7 @@ d'un fichier de variants **produits en amont par la plateforme**.
 
 | | |
 |---|---|
-| Entrées | alignement CRAM ou BAM sur GRCh38, fichier de variants d'un ou de plusieurs échantillons, référence indexée |
+| Entrées | alignement CRAM ou BAM sur GRCh38, fichier de variants d'un ou de plusieurs échantillons, référence indexée ; contigs nommés `chr1` … `chrM` ou `1` … `MT` |
 | Sorties | avis structuré (`report.json`), génotype et annotation en tables séparées, compte rendu en français (`CR_<ECH>.pdf`), trace d'exécution (`provenance.json`) |
 | Ne fait pas | ni séquençage, ni alignement, ni appel de variants, ni validation biologique |
 | Décision finale | un biologiste médical ; le compte rendu porte sa ligne de validation |
@@ -44,7 +45,8 @@ d'un fichier de variants **produits en amont par la plateforme**.
 
 | Condition | Valeur | Origine |
 |---|---|---|
-| Assemblage | GRCh38, la référence ayant servi à l'alignement | contrôlé à l'étage 0 |
+| Assemblage | GRCh38, la référence ayant servi à l'alignement | contrôlé à l'étage 0 sur la longueur des contigs visés, avec ou sans référence fournie |
+| Nommage des contigs | `chr1` … `chrM`, sur lequel porte tout le benchmark ; `1` … `MT`, éprouvé sur 10 génomes, voir 3.13 | relevé à l'étage 0, tracé dans `provenance.json` |
 | Profondeur | ≥ 10× par position diagnostique | seuil par défaut |
 | Couverture | médiane ≥ 18 × sur les positions du périmètre clinique | 36 exécutions ; **sous le seuil le génome est refusé**, voir 3.4 |
 | Pureté de l'échantillon | part d'hétérozygotes déséquilibrés ≤ 35 % | 229 exécutions ; **au-delà l'échantillon est refusé**, voir 3.7 — un mélange de 20 % n'est pas détecté |
@@ -380,8 +382,8 @@ Ces six écarts n'apparaissent pas sous 29 génomes : un échantillon de 9 en do
 
 | Mesure | Résultat |
 |---|---|
-| Cas de test | 491 |
-| Mutation testing, cumulé sur les versions | **348 mutants, 348 tués, 0 survivant** |
+| Cas de test | 535 |
+| Mutation testing, cumulé sur les versions | **395 mutants, 395 tués, 0 survivant** |
 | Contrôles d'intégrité du dépôt | 4 mutants, 4 tués |
 | Reproductibilité du catalogue généré | 3 régénérations, **même hash**, égal à celui du fichier livré |
 
@@ -458,6 +460,7 @@ pas » n'est pas une mesure.
 | Conteneurs sous l'identité de l'appelant, typeur dans son image, verrou par hôte | 3 | 36 | **0** |
 | Refonte de l'orchestration, jugement unique du contrôle qualité et garde-fous du rendu (0.6.0) | 5 | 60, et 20 de typage PyPGx | **0** |
 | Lecture d'un individu dans un fichier à plusieurs, filtre du site réservé au porteur (0.6.1) | 4 | 60 | **0** |
+| Lecture des contigs sans préfixe, contrôle d'assemblage sur la longueur (0.6.2) | 32 | 384, et 128 de typage PyPGx | **0** |
 
 La dernière ligne compare la 0.6.0 à la 0.5.5 sur les mêmes entrées : lot, puis
 un génome étage par étage, en reprise et par la recette Nextflow, sans écart. Le
@@ -471,6 +474,13 @@ La ligne de la 0.6.1 rejoue le fichier individuel de quatre génomes et compare
 les trois tables rendues et le jugement de chaque position. Le filtre du site ne
 pouvait rien y changer : aucune des 665 exécutions des deux benchmarks ne porte
 de position écartée pour ce motif.
+
+La ligne de la 0.6.2 rejoue 45 prélèvements du lot sur leurs entrées : un génome
+analysé sur huit, les 13 refus et l'échec de CYP2D6. Les 13 refus et l'échec se
+reproduisent, et la fiche de performance contre les vérités rend les mêmes
+appels et les mêmes écarts que sur le lot conservé. Seul le motif d'un refus
+change : l'alignement refusé pour trois contigs absents l'est maintenant pour ce
+qu'il est, un GRCh37, dont le chromosome 1 mesure 249 250 621 bases.
 
 **Témoin négatif.** Un alignement réduit à 1 % de ses lectures est refusé par le
 critère de couverture, sans compte rendu : un échantillon presque vide ne ressort
@@ -654,6 +664,55 @@ Refus et modes d'exécution, sur ces mêmes fichiers :
 | Recette Nextflow, 2 génomes sur le même fichier | mêmes tables |
 | Apptainer, appel conjoint DRAGEN, 1 génome | mêmes tables que sous Docker |
 
+### 3.13 Contigs sans préfixe
+
+Dix génomes du 1000 Genomes, choisis pour leur CYP2D6 : délétion du gène,
+duplications, hybrides `*68`, `*36` et `*13`. Chacun est lu sous son nommage
+d'origine, `chr1`, puis sous le nommage `1` … `MT` : mêmes lectures et mêmes
+variants, seuls les noms des contigs changent.
+
+**Cyrius sur extraction.** Devant un alignement sans préfixe, Cyrius ne lit plus
+l'alignement entier mais une extraction de ses régions. Les deux lectures sont
+comparées sous le même nommage, ce qui isole l'effet de l'extraction.
+
+| Mesure | Résultat |
+|---|---|
+| Diplotype, filtre, nombre de copies et comptes de lectures par variant (`x.tsv`, `x.json`) | **identiques, 10 génomes sur 10** |
+| Diplotypes couverts | `*1/*5`, `*5/*68+*4`, `*3/*68+*4`, `*10/*10x2`, `*2x2/*29`, `*36+*10/*36+*10`, `*1/*36+*36+*10`, `*1+*90/*36+*10`, `*13+*2/*1`, `*15/*17` |
+| Taille de l'extraction | 75 à 90 Mo |
+
+**Chaîne entière.** Exécutions complètes, typage PyPGx compris. Le témoin est
+l'exécution du même génome depuis ses entrées préfixées.
+
+| Entrées sans préfixe | Génomes | Fichiers comparés au témoin | Écarts |
+|---|---|---|---|
+| BAM restreint aux régions lues, sans référence fournie ; VCF renommé | 10 | 15 par génome | **0** |
+| CRAM entier renommé, avec sa référence renommée ; VCF renommé | 2 | 15 par génome | **0** |
+
+Quatorze fichiers sont identiques octet pour octet : les trois tables rendues,
+le jugement de chaque position, le périmètre, la profondeur, le verdict du
+contrôle qualité, les appels externes, les typages HLA et PyPGx, le diplotype de
+CYP2D6, et les enregistrements des fichiers de variants filtré, qualifié et
+remis au typeur. Le quinzième, le rapport de l'interpréteur, ne diffère que par
+ses deux horodatages, sur 27 000 à 31 000 champs. Le texte des comptes rendus
+n'a pas été comparé : il se compose du rapport, du périmètre et du typage
+PyPGx, tous identiques.
+
+| Épreuve | Résultat |
+|---|---|
+| Entrées préfixées des dix génomes, contre les rapports conservés du lot | **0 écart** sur 120 couples gène × génome et 40 de typage PyPGx |
+| 45 prélèvements du lot rejoués sur leurs entrées (3.8) | **0 écart** sur 384 couples et 128 de typage PyPGx ; 13 refus sur 13 et l'échec reproduits |
+| Alignement GRCh37 réel, nommé `chr1`, du lot | refusé sur la longueur de ses contigs |
+| Génome de qualification, entrées préfixées | **0 écart** sur 12 couples |
+| `provenance.json`, entrées sans préfixe | 25 contigs renommés pour l'alignement, 17 pour le fichier de variants |
+| Alignement d'un autre assemblage, nommé `1` ou `chr1`, avec ou sans référence | refusé à l'entrée, sur doublures (`tests/`) |
+| Mutation testing | 47 mutants, aucun survivant |
+
+**Non couvert.** Un alignement sans préfixe produit par une plateforme : les
+entrées de cette mesure sont des fichiers publics renommés. La première
+exécution sur de telles données se confronte au génome de qualification
+(`doc/MODE_EMPLOI.md`, § 1.3).
+
 ## 4. Limites connues, à déclarer
 
 **4.1 MT-RNR1 : un seul des trois variants est éprouvé sur porteur réel.** Ses
@@ -819,7 +878,7 @@ l'identique, tables cliniques comprises.
 
 | Outil | Rôle |
 |---|---|
-| `tests/` | 491 cas, vérifiés par mutation testing |
+| `tests/` | 535 cas, vérifiés par mutation testing |
 | `outils/verifier_depot.py` | intégrité des figures, cohérence du périmètre et des comptes annoncés, documentation à jour, syntaxe des scripts, reproductibilité des ressources générées |
 | `outils/cas_construit.py` | exercice d'un allèle absent de la cohorte |
 | `outils/fiche_traductions.py` | fiche de relecture des traductions, classée par usage, avec les entrées inemployées à part |

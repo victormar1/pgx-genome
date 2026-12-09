@@ -59,6 +59,24 @@ class Execution(unittest.TestCase):
                   encoding="utf-8", newline="\n") as fh:
             fh.write("import os, runpy\nos.environ['FAUX_ROLE'] = 'star_caller.py'\n"
                      "runpy.run_path(%r, run_name='__main__')\n" % DOUBLURES)
+        # Les tables ou Cyrius range ses regions et ses positions : le module
+        # en tire l'extraction d'un alignement sans prefixe.
+        os.makedirs(os.path.join(self.cyrius, "data"))
+        for nom, ligne in (
+                ("CYP2D6_region_38.bed",
+                 "chr22\t42123192\t42132032\tCYP2D6\td67\t0.6\n"
+                 "chr20\t1000000\t1002000\tn1\tnorm\t0.5\n"
+                 "chr5\t2000000\t2002000\tn2\tnorm\t0.5\n"),
+                ("CYP2D6_SNP_38.txt", "chr22\t42123196\tg\t42135348\ta\texon9\n"),
+                ("CYP2D6_target_variant_38.txt",
+                 "chr22\t42126611\tG\t42140315\tC\tsnp\tg.42126611C>G\n"),
+                ("CYP2D6_target_variant_homology_region_38.txt",
+                 "chr22\t42126578\tT\t42140282\tC\tsnp\tg.42126578C>T\n"),
+                ("CYP2D6_haplotype_38.txt",
+                 "chr22\t42126658\tA\t42140362\tG\tg.42126938C>T\n")):
+            with open(os.path.join(self.cyrius, "data", nom), "w",
+                      encoding="utf-8", newline="\n") as fh:
+                fh.write(ligne)
         self.cram = os.path.join(self.d, "HG00699.cram")
         with open(self.cram, "wb") as fh:
             fh.write(b"alignement de substitution")
@@ -169,6 +187,225 @@ class Execution(unittest.TestCase):
         # bcftools n'a rien lu : dire « zero echantillon » enverrait chercher
         # la faute dans les donnees du patient.
         self.refus_a_l_entree("lecture du VCF impossible", FAUX_PANNE="vcf_illisible")
+
+    # --------------------------------------------------- nommage des contigs
+    def sans_prefixe(self, source=VCF, declarations=True, en_trop=""):
+        """Le meme fichier de variants, contigs nommes « 1 … MT ». Sans
+        declarations : l'en-tete ne nomme aucun contig, comme celui de certains
+        appelants. En trop : un contig declare en plus."""
+        def nu(contig):
+            return "MT" if contig == "chrM" else contig[3:]
+        chemin = os.path.join(self.d, "sans_prefixe.vcf.gz")
+        with gzip.open(source, "rt", encoding="utf-8") as src, \
+                gzip.open(chemin, "wt", encoding="utf-8", newline="\n") as dst:
+            for l in src:
+                if l.startswith("##contig=") and not declarations:
+                    continue
+                if l.startswith("#CHROM") and en_trop:
+                    dst.write("##contig=<ID=%s>\n" % en_trop)
+                if l.startswith("##contig=<ID=chr"):
+                    nom = l[len("##contig=<ID="):].split(",")[0].split(">")[0]
+                    if "_" not in nom:
+                        l = l.replace("ID=" + nom, "ID=" + nu(nom), 1)
+                elif not l.startswith("#"):
+                    c = l.split("\t", 1)
+                    l = nu(c[0]) + "\t" + c[1]
+                dst.write(l)
+        return chemin
+
+    def contigs_de(self, chemin):
+        with gzip.open(chemin, "rt", encoding="utf-8") as fh:
+            return {l.split("\t", 1)[0] for l in fh if not l.startswith("#")}
+
+    def lire(self, *chemin):
+        with open(os.path.join(*chemin), "rb") as fh:
+            return fh.read()
+
+    def manifestes(self):
+        with open(self.appels, encoding="utf-8") as fh:
+            return [json.loads(l)[1] for l in fh if '"manifeste_cyrius"' in l]
+
+    def appel_cyrius(self):
+        with open(self.appels, encoding="utf-8") as fh:
+            return [json.loads(l) for l in fh if '"star_caller.py"' in l][-1]
+
+    def reference(self):
+        chemin = os.path.join(self.d, "reference.fa")
+        with open(chemin, "w", encoding="ascii") as fh:
+            fh.write(">reference de substitution\n")
+        return chemin
+
+    def test_des_entrees_sans_prefixe_rendent_les_memes_resultats(self):
+        # Le meme genome sous les deux nommages : tout ce qui est rendu doit
+        # etre identique, puisque seuls les noms des contigs different.
+        temoin = os.path.join(self.d, "temoin")
+        self.assertEqual(self.lancer(sortie=temoin).returncode, 0)
+        r = self.lancer(vcf=self.sans_prefixe(), FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.trace()["reussite_complete"])
+        for nom in TABLES + ["HG00699.variants.tsv", "HG00699.report.json"]:
+            self.assertEqual(self.lire(self.sortie, "sortie", nom),
+                             self.lire(temoin, "sortie", nom), nom)
+        for nom in ("qc_positions.tsv", "perimetre.json", "profondeur.txt"):
+            self.assertEqual(self.lire(self.sortie, "travail", nom),
+                             self.lire(temoin, "travail", nom), nom)
+
+    def test_les_intermediaires_restent_au_nommage_du_module(self):
+        vcf = self.sans_prefixe()
+        self.assertNotIn("chr1", self.contigs_de(vcf))
+        r = self.lancer(vcf=vcf, FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        t = os.path.join(self.sortie, "travail")
+        self.assertEqual(self.contigs_de(os.path.join(t, "filtre.vcf.gz")),
+                         self.contigs_de(VCF))
+        # Le fichier, lui, est interroge sous ses propres noms.
+        with open(os.path.join(t, "filtre.vcf.gz.regions.bed"), encoding="utf-8") as fh:
+            regions = {l.split("\t")[0] for l in fh}
+        self.assertIn("1", regions)
+        self.assertEqual({c for c in regions if c.startswith("chr")}, set())
+        with open(os.path.join(t, "tranche.bed"), encoding="utf-8") as fh:
+            tranche = {l.split("\t")[0] for l in fh}
+        self.assertIn("6", tranche)
+        self.assertIn("HLA-A*01:01:01:01", tranche)
+        self.assertEqual({c for c in tranche if c.startswith("chr")}, set())
+        with open(self.appels, encoding="utf-8") as fh:
+            appels = [json.loads(l) for l in fh]
+        filtres = [a for a in appels if "-R" in a and "filtre.vcf.gz" in " ".join(a)]
+        self.assertEqual([os.path.basename(a[a.index("-R") + 1]) for a in filtres],
+                         ["filtre.vcf.gz.regions.bed"])
+        # L'acces aleatoire de la recevabilite s'eprouve lui aussi sous ce nom.
+        comptes = [a for a in appels if a[:3] == ["samtools", "view", "-c"]]
+        self.assertTrue(comptes[0][-1].startswith("1:"), comptes[0])
+
+    def test_un_fichier_de_variants_sans_declaration_de_contig_est_relie_par_son_index(self):
+        vcf = self.sans_prefixe(declarations=False)
+        r = self.lancer(vcf=vcf, FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.contigs_de(os.path.join(self.sortie, "travail", "filtre.vcf.gz")),
+                         self.contigs_de(VCF))
+
+    def test_un_fichier_de_variants_sans_index_lisible_est_relie_par_son_en_tete(self):
+        r = self.lancer(vcf=self.sans_prefixe(), FAUX_CONTIGS="sans_prefixe",
+                        FAUX_PANNE="index_s")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.trace()["entrees"]["contigs_renommes"]["variants"]["1"], "chr1")
+
+    def test_un_contig_nomme_de_deux_facons_dans_le_fichier_de_variants_est_refuse(self):
+        # « MT » et « M » dans le meme fichier : rien ne dit lequel est lu.
+        self.refus_a_l_entree("contigs du VCF : chrM designe par plusieurs noms (MT, M)",
+                              vcf=self.sans_prefixe(en_trop="M"),
+                              FAUX_CONTIGS="sans_prefixe")
+
+    def test_le_typage_complementaire_recoit_les_contigs_au_nommage_du_module(self):
+        # L'etage 4b refuse un gene dont le contig manque au fichier de
+        # variants : il doit le chercher sous le nom du module.
+        self.lancer(vcf=self.sans_prefixe(), FAUX_CONTIGS="sans_prefixe",
+                    PGX_PYPGX="typeur_absent")
+        with open(os.path.join(self.sortie, "travail", "contigs_vcf.txt"),
+                  encoding="utf-8") as fh:
+            contigs = {l.strip() for l in fh if l.strip()}
+        self.assertEqual(contigs, self.contigs_de(VCF))
+
+    def test_le_renommage_est_dit_et_trace(self):
+        r = self.lancer(vcf=self.sans_prefixe(), FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("contigs sans prefixe (alignement et variants)", r.stdout)
+        t = self.trace()
+        self.assertIn("contigs sans prefixe (alignement et variants)",
+                      t["etages"]["recevabilite"]["detail"])
+        renommes = t["entrees"]["contigs_renommes"]
+        self.assertEqual(renommes["alignement"]["1"], "chr1")
+        self.assertEqual(renommes["alignement"]["MT"], "chrM")
+        self.assertEqual(renommes["variants"]["1"], "chr1")
+        self.assertNotIn("HLA-A*01:01:01:01", renommes["alignement"])
+
+    def test_des_entrees_prefixees_se_lisent_comme_avant(self):
+        # Aucune traduction, aucun en-tete reecrit, et Cyrius lit l'alignement
+        # entier : le chemin valide ne change pas.
+        r = self.lancer("--fasta", self.reference())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.appele('"reheader"'), 0)
+        self.assertEqual(self.manifestes(), [self.cram])
+        self.assertIn("-r", self.appel_cyrius())
+        self.assertNotIn("sans prefixe", r.stdout)
+        self.assertEqual(self.trace()["entrees"]["contigs_renommes"],
+                         {"alignement": {}, "variants": {}})
+        self.assertFalse(os.path.exists(
+            os.path.join(self.sortie, "travail", "filtre.vcf.gz.regions.bed")))
+
+    def test_cyrius_recoit_une_extraction_au_nommage_du_module(self):
+        # Cyrius nomme ses contigs « chr22 » : sur l'alignement d'origine il ne
+        # lirait rien.
+        r = self.lancer("--fasta", self.reference(), vcf=self.sans_prefixe(),
+                        FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        m = self.manifestes()
+        self.assertEqual(len(m), 1, m)
+        self.assertTrue(m[0].endswith("/extrait.bam"), m)
+        # L'extraction est un BAM au nommage du module : la reference de
+        # l'alignement, nommee autrement, ne lui correspond plus.
+        self.assertNotIn("-r", self.appel_cyrius())
+        # La tranche et l'extraction de Cyrius : deux en-tetes reecrits.
+        self.assertEqual(self.appele('"reheader"'), 2)
+        with open(self.appels, encoding="utf-8") as fh:
+            vues = [json.loads(l) for l in fh if '"-L"' in l]
+        regions = [v[v.index("-L") + 1] for v in vues]
+        self.assertEqual([os.path.basename(p) for p in regions],
+                         ["tranche.bed", "regions.bed"])
+        # Ses regions de normalisation couvrent des contigs que le module ne
+        # vise pas : toutes doivent etre demandees sous un nom que l'alignement porte.
+        with open(self.appels, encoding="utf-8") as fh:
+            inconnus = [json.loads(l)[1:] for l in fh if '"contigs_inconnus"' in l]
+        self.assertEqual(inconnus, [[], []])
+
+    def test_un_seul_des_deux_fichiers_peut_etre_sans_prefixe(self):
+        r = self.lancer(vcf=self.sans_prefixe())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("contigs sans prefixe (variants)", r.stdout)
+        self.assertEqual(self.appele('"reheader"'), 0)
+        r = self.lancer(FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("contigs sans prefixe (alignement)", r.stdout)
+        self.assertEqual(self.trace()["entrees"]["contigs_renommes"]["variants"], {})
+
+    def test_un_autre_assemblage_sans_prefixe_est_refuse(self):
+        # GRCh37 se distribue en « 1 … MT » : accepter le nom sans la longueur
+        # rendrait des genotypes lus aux mauvaises coordonnees.
+        self.refus_a_l_entree("en GRCh38", vcf=self.sans_prefixe(), FAUX_CONTIGS="b37")
+
+    def test_un_autre_assemblage_prefixe_est_refuse_sans_reference(self):
+        self.refus_a_l_entree("en GRCh38", FAUX_CONTIGS="grch37")
+
+    def test_un_etage_lance_seul_relit_le_nommage(self):
+        vcf = self.sans_prefixe()
+        for e in ("recevabilite", "cyp2d6"):
+            r = self.lancer("--etage", e, vcf=vcf, FAUX_CONTIGS="sans_prefixe")
+            self.assertEqual(r.returncode, 0, e + "\n" + r.stdout + r.stderr)
+        self.assertTrue(self.manifestes()[0].endswith("/extrait.bam"))
+
+    def test_un_individu_se_lit_dans_un_fichier_a_plusieurs_sans_prefixe(self):
+        r = self.lancer(vcf=self.sans_prefixe(self.a_trois()),
+                        FAUX_CONTIGS="sans_prefixe")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        filtre = os.path.join(self.sortie, "travail", "filtre.vcf.gz")
+        noms, champs = self.colonnes(filtre)
+        _, attendus = self.colonnes(VCF)
+        self.assertEqual(noms, ["HG00699"])
+        self.assertEqual(champs, attendus)
+        self.assertEqual(self.contigs_de(filtre), self.contigs_de(VCF))
+
+    def test_un_en_tete_non_reecrit_ne_laisse_aucune_extraction(self):
+        # Une extraction restee aux noms du fichier serait lue comme vide par
+        # tout ce qui suit : l'etage echoue, et rien ne la prend pour une tranche.
+        r = self.lancer(vcf=self.sans_prefixe(), FAUX_CONTIGS="sans_prefixe",
+                        FAUX_PANNE="reheader")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        t = self.trace()
+        self.assertEqual(t["etages"]["tranche"]["etat"], "ECHEC")
+        self.assertEqual(t["etages"]["cyp2d6"]["etat"], "ECHEC")
+        self.assertIn("extraction pour Cyrius", t["etages"]["cyp2d6"]["detail"])
+        self.assertEqual(self.manifestes(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.sortie, "travail", "tranche.bam")))
 
     # ------------------------------------------------ plusieurs echantillons
     def a_trois(self, fusionne=False, noms=("PARENT1", "PARENT2")):
