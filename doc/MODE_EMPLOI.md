@@ -126,11 +126,27 @@ sous Apptainer rejoue cette qualification sous ce moteur.
 | Entrée | Format | Contrainte |
 |---|---|---|
 | Alignement | CRAM ou BAM indexé | GRCh38, le même que celui du rendu diagnostique |
-| Variants | VCF d'un ou de plusieurs échantillons | GRCh38, avec `GT`, `GQ` et `AD` ; couvrant le génome entier, contig mitochondrial compris |
+| Variants | VCF d'un ou de plusieurs échantillons, compressé et indexé | GRCh38, avec `GT`, `GQ` et `AD` ; couvrant le génome entier, contig mitochondrial compris |
 | Référence | FASTA indexé | celle qui a servi à l'alignement, obligatoire pour un CRAM |
 
 Une région absente du fichier de variants rend ses gènes non conclusifs, jamais
 « référence ».
+
+**Nommage des contigs.** Les deux nommages de GRCh38 sont lus, sans option et
+sans copie renommée des fichiers. L'alignement et le fichier de variants sont
+jugés chacun pour soi : l'un peut être préfixé et l'autre non.
+
+| Contig | Noms lus |
+|---|---|
+| chromosomes 1 à 22, X | `chr1` … `chr22`, `chrX`, ou `1` … `22`, `X` |
+| mitochondrial | `chrM`, `MT` ou `M` |
+| contigs HLA alternatifs | tels que la référence les nomme |
+
+Le nom ne dit pas l'assemblage : GRCh37 se distribue lui aussi en `chr1` comme
+en `1`. Chaque contig visé doit donc avoir, dans l'alignement, la longueur qu'il
+a en GRCh38. Les sorties gardent le nommage
+`chr1`, quel que soit celui des entrées, et `provenance.json` dit ce qui a été
+renommé (§ 4).
 
 Un fichier de variants à plusieurs échantillons se lit pour un individu à la
 fois : `--echantillon` nomme sa colonne, et rien n'est lu des autres. Un fichier
@@ -162,16 +178,18 @@ Le module **refuse** à l'entrée, sans lancer aucun étage :
   variants et le champ `SM` de l'alignement. Une divergence entre les deux
   derniers est acceptée si la demande nomme l'un d'eux, et elle est tracée ;
 - un alignement tronqué, c'est-à-dire dont le marqueur de fin manque ;
-- un alignement dont les contigs visés sont absents, ou dont l'un d'eux n'a pas
-  la longueur que lui donne la référence fournie ;
+- un alignement dont un contig visé est absent, ou n'a pas la longueur qu'il a
+  en GRCh38, ou celle que lui donne la référence fournie ;
+- un alignement ou un fichier de variants qui nomme un même contig de deux
+  façons, `MT` et `M` ;
 - un alignement sur lequel l'accès à une région ciblée échoue, faute d'index
   lisible.
 
-Les deux dernières vérifications ne sont pas de confort. Un alignement sur un
-autre assemblage ne lève aucune erreur : les régions visées n'y existent pas, la
-tranche revient vide, et tout ce qui suit conclut à une absence de couverture. Le
-contrôle ne nomme aucun assemblage, il confronte les contigs et leurs longueurs à
-ceux de la référence passée en argument.
+Le contrôle d'assemblage n'est pas de confort. Un alignement sur un autre
+assemblage ne lève aucune erreur : les régions visées y désignent d'autres
+séquences, et le module rendrait des génotypes lus aux mauvaises coordonnées. La
+longueur des contigs est le seul indice qu'un BAM porte de son assemblage,
+puisqu'il se lit sans référence.
 
 **Un refus arrête tout.** Aucun étage ne démarre, le dossier de travail est vidé
 de ses intermédiaires, et la seule sortie est `provenance.json`, qui porte le
@@ -375,6 +393,9 @@ plus cher que l'analyse. Ceux du fichier de variants et des ressources portent
 sur la totalité ; celui de la référence, sur ses 64 premiers mégaoctets,
 complété par celui de son index `.fai`, qui décrit tous ses contigs. Les
 conteneurs sont tracés par leur digest, pas par leur tag.
+`entrees.contigs_renommes` donne, pour l'alignement et pour le fichier de
+variants, chaque contig lu sous un autre nom que `chr1` … `chrM` ; il est vide
+pour des entrées déjà préfixées.
 
 ## 5. Les deux refus mesurés
 
@@ -405,8 +426,11 @@ Neuf étages requis, plus un optionnel, le typage PyPGx (4b), activé par
 `PGX_IMG_PYPGX` ou `PGX_PYPGX`. Non activé, il est ignoré et ne pèse pas sur
 `reussite_complete` ; activé, son échec compte comme celui d'un autre étage.
 
-**0. Recevabilité.** Les six contrôles de la section 2. Aucun étage ne démarre si
-l'un d'eux échoue.
+**0. Recevabilité.** Les contrôles de la section 2. Aucun étage ne démarre si
+l'un d'eux échoue. L'étage relève aussi sous quel nom l'alignement et le fichier
+de variants portent chaque contig visé ; les étages suivants interrogent chaque
+fichier sous ses noms et rendent ce qu'ils en extraient au nommage `chr1`. Aucun
+intermédiaire ne dépend donc du nommage des entrées.
 
 **1. Filtre.** Restreint le fichier de variants aux régions qui portent les 1 226
 positions interrogées. Ces régions font 42 kb au total, en 258 intervalles, parce
@@ -461,7 +485,11 @@ l'interpréteur. Un VNTR n'est pas génotypé : seule sa couverture est mesurée
 
 **3. CYP2D6.** Ce gène ne se lit pas dans un fichier de variants : il porte des
 duplications, des délétions et des hybrides avec son pseudogène voisin. Un outil
-dédié lit l'alignement complet et rend un diplotype. L'étage échoue si l'outil
+dédié, Cyrius, lit l'alignement complet et rend un diplotype. Cyrius nomme
+lui-même ses contigs `chr1` : devant un alignement sans préfixe, l'étage lui
+remet une extraction renommée des seules régions qu'il lit — le locus et ses
+3 000 régions de normalisation —, dont il tire le même résultat que de
+l'alignement entier (`doc/VALIDATION.md`, § 3.13). L'étage échoue si l'outil
 échoue. S'il tourne jusqu'au bout sans conclure, l'étage porte l'état **sans
 résultat**, qui n'est pas un échec : le gène est rendu non analysé, et le module
 reste en réussite complète.
@@ -561,6 +589,11 @@ inverserait le sens du compte rendu.
 option oubliée par la plateforme ferait sortir un compte rendu de patient qui se
 déclare sans patient.
 
+**Le nom d'un contig ne dit pas son assemblage.** `1` désigne le chromosome 1 de
+GRCh38 comme celui de GRCh37, et `chr1` de même. Lire les deux nommages sans
+contrôler la longueur des contigs ferait accepter un alignement GRCh37, dont
+toutes les positions seraient lues ailleurs que là où le module les cherche.
+
 ## 8. Le périmètre clinique
 
 Le produit revendique **treize gènes**, le sous-ensemble néphrologie et épilepsie
@@ -604,7 +637,9 @@ et 477 au plus sur dix, dont trois quarts de lectures du complexe HLA.
 
 Le typage HLA est l'étage long, devant le contrôle qualité et CYP2D6. À froid, la
 tranche et CYP2D6 s'allongent : ce sont les deux qui lisent l'alignement, CYP2D6
-en trois mille régions dispersées.
+en trois mille régions dispersées. Devant un alignement sans préfixe, l'étage
+CYP2D6 extrait d'abord ces régions, 75 à 90 Mo : 58 secondes sur deux CRAM
+entiers, extraction comprise.
 
 **Ce qu'un ordonnanceur doit réserver.** Chaque étage lancé seul, la machine ne
 faisant rien d'autre : les cœurs sur trois génomes déjà lus, la mémoire sur trois

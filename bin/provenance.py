@@ -97,6 +97,25 @@ def version_git(chemin):
         return ""
 
 
+def contigs_renommes(sortie):
+    """Les contigs que les entrees nomment autrement que le module, tels que la
+    recevabilite les a releves : nom dans le fichier, nom du module. Vide pour
+    une entree deja en « chr1 », ou si la recevabilite n'a rien etabli."""
+    d = {}
+    for cle, nom in (("alignement", "contigs_alignement.tsv"),
+                     ("variants", "contigs_variants.tsv")):
+        paires = {}
+        chemin = os.path.join(sortie, "travail", nom)
+        if os.path.isfile(chemin):
+            with open(chemin, encoding="utf-8") as fh:
+                for l in fh:
+                    c = l.rstrip("\n").split("\t")
+                    if len(c) == 2 and c[0] != c[1]:
+                        paires[c[0]] = c[1]
+        d[cle] = paires
+    return d
+
+
 def complet(chemin, signature=None):
     """Cette trace est-elle celle d une execution aboutie, et, si une signature
     est donnee, de ces entrees ? Une trace absente, illisible ou sans signature
@@ -202,6 +221,8 @@ def main():
             # sequences decoy ; l'index, lui, decrit tous les contigs et leur longueur.
             "empreinte_index_reference": sha256(a.fasta + ".fai")
             if a.fasta and os.path.isfile(a.fasta + ".fai") else "",
+            # Ce que le module a du renommer pour lire ces entrees.
+            "contigs_renommes": contigs_renommes(a.sortie),
         },
         "module": version_module(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),

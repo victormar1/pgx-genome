@@ -381,40 +381,42 @@ ENTETE="$T/entete_alignement.txt"
 COLONNE_F="$T/colonne_vcf.txt"
 COLONNE=""
 
+# Le module travaille en « chr1 » ; une plateforme peut nommer les memes contigs
+# « 1 … MT ». La recevabilite etablit, pour l'alignement et pour le fichier de
+# variants, la table qui relie chaque contig vise au nom qu'il porte dans le
+# fichier (contigs.py). Les etages traduisent les regions vers ce nom, et
+# rendent ce qu'ils extraient au nommage du module : aucun intermediaire ne
+# change. Un etage lance seul relit les deux tables ici.
+TABLE_AL="$T/contigs_alignement.tsv"
+TABLE_VCF="$T/contigs_variants.tsv"
+renomme() {  # $1 table : le fichier nomme-t-il un contig autrement que le module ?
+  [ -s "$1" ] && awk -F'\t' '$1 != $2 {f=1} END {exit !f}' "$1"
+}
+
 # Un alignement sur un autre assemblage rend des resultats aux mauvaises
-# coordonnees sans lever d'erreur : les regions visees n'y existent pas, la
-# tranche revient vide, et tout ce qui suit conclut a l'absence de couverture.
-# La verification ne nomme aucun assemblage : elle confronte les contigs vises
-# et leurs longueurs a ceux de la reference fournie.
+# coordonnees sans lever d'erreur : les regions visees n'y existent pas, ou y
+# designent autre chose, et tout ce qui suit conclut sur de mauvaises lectures.
+# Chaque contig vise doit avoir dans l'alignement la longueur qu'il a en GRCh38,
+# et celle que lui donne la reference fournie. Le nom ne suffit pas : GRCh37 se
+# distribue lui aussi en « chr1 » comme en « 1 ».
 ecarts_assemblage() {
   local fai=""
   [ -n "$FASTA" ] && [ -s "$FASTA.fai" ] && fai="$FASTA.fai"
-  [ "$(grep -c '^@SQ' "$ENTETE" 2>/dev/null)" != 0 ] || { printf 'en-tete illisible'; return 0; }
-  awk -v FS='\t' -v fai="$fai" '
-    FILENAME == ARGV[1] {
-      if ($0 !~ /^@SQ/) next
-      sn = ""; ln = ""
-      for (i = 1; i <= NF; i++) {
-        if ($i ~ /^SN:/) sn = substr($i, 4)
-        if ($i ~ /^LN:/) ln = substr($i, 4)
-      }
-      if (sn != "") L[sn] = ln
-      next
-    }
-    fai != "" && FILENAME == fai { R[$1] = $2; next }
-    { C[$1] = 1 }
-    END {
-      n = 0
-      for (c in C) {
-        if (n >= 3) break
-        if (!(c in L)) { printf "%s absent de l alignement ; ", c; n++ }
-        else if ((c in R) && L[c] + 0 != R[c] + 0) {
-          printf "%s mesure %s dans l alignement et %s dans la reference ; ",
-                 c, L[c], R[c]
-          n++
-        }
-      }
-    }' "$ENTETE" ${fai:+"$fai"} "$RES/pharmcat_positions.bed" 2>/dev/null
+  python3 "$RACINE/bin/contigs.py" alignement --entete "$ENTETE" \
+    --requis "$RES/pharmcat_positions.bed" --vises "$RES"/*.bed \
+    ${fai:+--fai "$fai"} --sortie "$TABLE_AL" 2>>"$JOURNAL" || printf 'table des contigs non etablie'
+}
+# Les noms que porte le fichier de variants : ceux que declare son en-tete et
+# ceux de son index. L'un des deux suffit ; un appelant n'ecrit pas toujours
+# les declarations, et un contig sans variant n'est pas dans l'index.
+ecarts_variants() {
+  { BCF view -h "$VCF" 2>>"$JOURNAL" \
+      | awk -F'[=,>]' '/^##contig=<ID=/ {print $3}'
+    BCF index -s "$VCF" 2>>"$JOURNAL" | cut -f1
+  } | sort -u > "$T/noms_variants.txt"
+  python3 "$RACINE/bin/contigs.py" variants --noms "$T/noms_variants.txt" \
+    --vises "$RES"/*.bed --sortie "$TABLE_VCF" 2>>"$JOURNAL" \
+    || printf 'table des contigs non etablie'
 }
 # Le verdict de l'etage de controle se relit dans le fichier qu'il ecrit : un
 # etage lance seul n'a pas en memoire ce que l'etage 2b a mesure. Neuf champs,
@@ -459,16 +461,30 @@ refuser() {  # $1 motif  $2 detail des etats  $3... etages qui ne tourneront pas
   dire "termine, reussite complete : False"
   exit 2
 }
-REGION_TEST=$(awk 'NR==1{printf "%s:%d-%d", $1, $2+1, $3}' "$RES/pharmcat_positions.bed")
 # Toute lecture du fichier de variants passe par ici. D'un fichier a plusieurs
 # echantillons ne sort que la colonne de l'individu, debarrassee de ce qu'une
 # fusion de fichiers individuels y ajoute sans rien mesurer de lui
 # (colonne_vcf.py). Les alleles ne sont pas retires par bcftools (-a) : il
 # laisse AD entier quand l'en-tete le declare de taille libre, et le controle
 # qualite lirait les lectures d'un autre allele. Un fichier a un seul
-# echantillon est lu comme il l'a toujours ete.
+# echantillon, nomme comme le module, est lu comme il l'a toujours ete.
+#
+# Un fichier qui nomme ses contigs autrement est interroge sous ses noms, et ce
+# qui en sort est rendu a ceux du module avant d'etre ecrit.
 extraire() {  # $1 regions  $2 sortie, compressee et indexee
-  if [ -z "$COLONNE" ]; then
+  if renomme "$TABLE_VCF"; then
+    python3 "$RACINE/bin/contigs.py" bed --table "$TABLE_VCF" < "$1" > "$2.regions.bed" \
+      2>>"$JOURNAL" || return 1
+    if [ -z "$COLONNE" ]; then
+      BCF view -R "$2.regions.bed" -Ov "$VCF" 2>>"$JOURNAL" \
+        | python3 "$RACINE/bin/contigs.py" vcf --table "$TABLE_VCF" > "${2%.gz}" 2>>"$JOURNAL" || return 1
+    else
+      BCF view -s "$COLONNE" -R "$2.regions.bed" -Ov "$VCF" 2>>"$JOURNAL" \
+        | python3 "$RACINE/bin/colonne_vcf.py" 2>>"$JOURNAL" \
+        | python3 "$RACINE/bin/contigs.py" vcf --table "$TABLE_VCF" > "${2%.gz}" 2>>"$JOURNAL" || return 1
+    fi
+    conteneur "$SORTIE" "$IMG_BCF" bgzip -f "${2%.gz}" >>"$JOURNAL" 2>&1 || return 1
+  elif [ -z "$COLONNE" ]; then
     BCF view -R "$1" -Oz -o "$2" "$VCF" >>"$JOURNAL" 2>&1 || return 1
   else
     BCF view -s "$COLONNE" -R "$1" -Ov "$VCF" 2>>"$JOURNAL" \
@@ -476,6 +492,20 @@ extraire() {  # $1 regions  $2 sortie, compressee et indexee
     conteneur "$SORTIE" "$IMG_BCF" bgzip -f "${2%.gz}" >>"$JOURNAL" 2>&1 || return 1
   fi
   BCF index -f -t "$2" >>"$JOURNAL" 2>&1
+}
+
+# Une extraction de l'alignement est rendue au nommage du module avant de servir :
+# seuls les noms de son en-tete changent, les lectures sont celles du fichier.
+# Sans renommage, rien n'est touche.
+au_nommage_du_module() {  # $1 extraction BAM, reecrite sur place
+  renomme "$TABLE_AL" || return 0
+  samtools view -H "$1" 2>>"$JOURNAL" \
+    | python3 "$RACINE/bin/contigs.py" entete --table "$TABLE_AL" > "$1.entete" 2>>"$JOURNAL" \
+    && samtools reheader "$1.entete" "$1" > "$1.renomme" 2>>"$JOURNAL" \
+    && mv "$1.renomme" "$1"
+  local rc=$?
+  rm -f "$1.entete" "$1.renomme"
+  return $rc
 }
 
 # --------------------------------------------------------------- 0. recevabilite
@@ -625,12 +655,24 @@ elif ! samtools quickcheck "$CRAM" 2>>"$JOURNAL"; then
   REFUS_JOURNAL="alignement tronque ou illisible"
   REFUS_ETAT="samtools quickcheck : alignement tronque"
 elif ECARTS=$(ecarts_assemblage); [ -n "$ECARTS" ]; then
-  REFUS_JOURNAL="assemblage different de la reference : $ECARTS"
+  REFUS_JOURNAL="assemblage different de GRCh38 ou de la reference : $ECARTS"
   REFUS_ETAT="assemblage : $ECARTS"
-elif ! samtools view -c ${FASTA:+--reference "$FASTA"} "$CRAM" "$REGION_TEST" >/dev/null 2>>"$JOURNAL"; then
+elif ECARTS=$(ecarts_variants); [ -n "$ECARTS" ]; then
+  REFUS_JOURNAL="contigs du fichier de variants : $ECARTS"
+  REFUS_ETAT="contigs du VCF : $ECARTS"
+elif REGION_TEST=$(head -1 "$RES/pharmcat_positions.bed" \
+       | python3 "$RACINE/bin/contigs.py" bed --table "$TABLE_AL" 2>>"$JOURNAL" \
+       | awk '{printf "%s:%d-%d", $1, $2+1, $3}')
+     ! samtools view -c ${FASTA:+--reference "$FASTA"} "$CRAM" "$REGION_TEST" >/dev/null 2>>"$JOURNAL"; then
   REFUS_JOURNAL="acces aleatoire impossible (index absent ou illisible)"
   REFUS_ETAT="index de l alignement absent ou illisible"
 fi
+# Le nommage des entrees se dit et se trace : un resultat rendu depuis des
+# contigs renommes doit pouvoir etre distingue d'un autre.
+NOMMAGE=""
+renomme "$TABLE_AL" && NOMMAGE="alignement"
+renomme "$TABLE_VCF" && NOMMAGE="${NOMMAGE:+$NOMMAGE et }variants"
+[ -n "$NOMMAGE" ] && NOMMAGE=", contigs sans prefixe ($NOMMAGE)"
 
 # Un refus a l'entree arrete tout. La purge du dossier de travail n'est pas une
 # precaution de confort : avec --reprise, la tranche d'une execution anterieure
@@ -650,9 +692,9 @@ if [ -n "$SM_CRAM" ] && [ "$SM_CRAM" != "$NOM_VCF" ]; then
   # Le champ SM d'un alignement est parfois un identifiant interne : la
   # divergence est acceptee quand la demande nomme l'un des deux, mais elle
   # est dite et tracee, jamais presentee comme une concordance.
-  clore OK "un echantillon, identites divergentes acceptees (alignement $SM_CRAM, VCF $NOM_VCF$PARMI, demande $ECH), assemblage conforme" "identites divergentes acceptees : VCF=$NOM_VCF$PARMI alignement=$SM_CRAM demande=$ECH"
+  clore OK "un echantillon, identites divergentes acceptees (alignement $SM_CRAM, VCF $NOM_VCF$PARMI, demande $ECH), assemblage conforme$NOMMAGE" "identites divergentes acceptees : VCF=$NOM_VCF$PARMI alignement=$SM_CRAM demande=$ECH$NOMMAGE"
 else
-  clore OK "un echantillon, identites concordantes ($NOM_VCF$PARMI), assemblage conforme" "VCF=$NOM_VCF$PARMI alignement=$SM_CRAM"
+  clore OK "un echantillon, identites concordantes ($NOM_VCF$PARMI), assemblage conforme$NOMMAGE" "VCF=$NOM_VCF$PARMI alignement=$SM_CRAM$NOMMAGE"
 fi
 printf '%s' "$COLONNE" > "$COLONNE_F"
 fi
@@ -693,6 +735,11 @@ if [ ! -s "$TRANCHE" ] || [ ! -s "$TRANCHE.bai" ]; then
   printf 'chr6\t29600000\t33100000\n' >> "$BEDT"
   awk '$0 ~ /SN:HLA-/ {sn=""; ln=""; for(i=1;i<=NF;i++){if($i ~ /^SN:/) sn=substr($i,4); if($i ~ /^LN:/) ln=substr($i,4)} if(sn!="" && ln!="") printf "%s\t0\t%s\n", sn, ln}' \
     "$ENTETE" >> "$BEDT"
+  # L'alignement est interroge sous ses propres noms de contigs.
+  if renomme "$TABLE_AL"; then
+    python3 "$RACINE/bin/contigs.py" bed --table "$TABLE_AL" < "$BEDT" > "$BEDT.tmp" 2>>"$JOURNAL" \
+      && mv "$BEDT.tmp" "$BEDT"
+  fi
   # Une region sur un contig absent de l'alignement ferait echouer l'extraction.
   # On ne garde que les contigs reellement presents : un chrM absent, ou un
   # nommage different sur la plateforme, se traduit alors par une position
@@ -704,6 +751,7 @@ if [ ! -s "$TRANCHE" ] || [ ! -s "$TRANCHE.bai" ]; then
   mv "$BEDT.tmp" "$BEDT"
   sort -k1,1 -k2,2n "$BEDT" -o "$BEDT"
   samtools view -b -M -L "$BEDT" ${FASTA:+--reference "$FASTA"} -o "$TRANCHE.brut" "$CRAM" 2>>"$JOURNAL" \
+    && au_nommage_du_module "$TRANCHE.brut" \
     && samtools sort -@ "$FILS" -o "$T/tranche.tmp.bam" "$TRANCHE.brut" 2>>"$JOURNAL" \
     && samtools index "$T/tranche.tmp.bam" 2>>"$JOURNAL" \
     && mv "$T/tranche.tmp.bam.bai" "$TRANCHE.bai" \
@@ -779,10 +827,31 @@ else
   # Dans le dossier de travail, pas dans /tmp de l'hote : un noeud de calcul
   # peut l'avoir petit, en lecture seule ou non partage.
   d=$(mktemp -d -p "$T" cyrius.XXXXXX); echo "$CRAM" > "$d/m.txt"
-  (cd "$CYRIUS" && python3 star_caller.py -m "$d/m.txt" -g 38 -o "$d" -p x -t "$FILS" \
-      ${FASTA:+-r "$FASTA"} >>"$JOURNAL" 2>&1)
-  rc=$?
-  if [ $rc -eq 0 ] && [ -s "$d/x.tsv" ] && [ "$(wc -l < "$d/x.tsv")" -ge 2 ]; then
+  # Cyrius nomme lui-meme ses contigs « chr1 » et ne lit pas un alignement qui
+  # les nomme autrement. Il recoit alors une extraction rendue au nommage du
+  # module, limitee aux regions qu'il lit : ses regions de comptage, ses trois
+  # mille regions de normalisation et le locus. Un alignement deja en « chr1 »
+  # lui est donne entier, comme il l'a toujours ete.
+  rc=0; REF_D6="$FASTA"
+  if renomme "$TABLE_AL"; then
+    REF_D6=""
+    python3 "$RACINE/bin/contigs.py" regions-cyrius --donnees "$CYRIUS/data" 2>>"$JOURNAL" \
+      | python3 "$RACINE/bin/contigs.py" bed --table "$TABLE_AL" > "$d/regions.bed" 2>>"$JOURNAL" \
+      && [ -s "$d/regions.bed" ] \
+      && samtools view -b -M -L "$d/regions.bed" ${FASTA:+--reference "$FASTA"} \
+           -o "$d/extrait.brut" "$CRAM" 2>>"$JOURNAL" \
+      && au_nommage_du_module "$d/extrait.brut" \
+      && samtools sort -@ "$FILS" -o "$d/extrait.bam" "$d/extrait.brut" 2>>"$JOURNAL" \
+      && samtools index "$d/extrait.bam" 2>>"$JOURNAL" \
+      && echo "$d/extrait.bam" > "$d/m.txt"
+    rc=$?
+    rm -f "$d/extrait.brut"
+  fi
+  if [ $rc -ne 0 ]; then
+    clore ECHEC "ECHEC, extraction des regions de CYP2D6 (code $rc)" "extraction pour Cyrius code $rc"
+  elif (cd "$CYRIUS" && python3 star_caller.py -m "$d/m.txt" -g 38 -o "$d" -p x -t "$FILS" \
+          ${REF_D6:+-r "$REF_D6"} >>"$JOURNAL" 2>&1); rc=$?
+       [ $rc -eq 0 ] && [ -s "$d/x.tsv" ] && [ "$(wc -l < "$d/x.tsv")" -ge 2 ]; then
     cp "$d/x.tsv" "$D6"; cp "$d/x.json" "$T/cyp2d6.json" 2>/dev/null
     # Un diplotype qui n'est pas une paire unique validee par l'outil n'est pas
     # transmis. Choisir entre "*1/*46" et "*43/*45" serait une affirmation que
@@ -903,6 +972,10 @@ if [ -z "$CAT_PYPGX" ]; then
   clore IGNORE "ignore (ni PGX_IMG_PYPGX ni PGX_PYPGX)" "typeur non defini"
 elif extraire "$RES/pypgx_regions.bed" "$PGV"; then
   BCF index -s "$VCF" 2>/dev/null | cut -f1 > "$T/contigs_vcf.txt"
+  if renomme "$TABLE_VCF"; then
+    python3 "$RACINE/bin/contigs.py" noms --table "$TABLE_VCF" < "$T/contigs_vcf.txt" \
+      > "$T/contigs_vcf.tmp" 2>>"$JOURNAL" && mv "$T/contigs_vcf.tmp" "$T/contigs_vcf.txt"
+  fi
   # Le script juge lui-meme, par la fonction de l'etage 2b, les positions qui
   # definissent les alleles : un genotype que le controle qualite ecarte ne doit
   # pas servir ici a nommer un allele.
