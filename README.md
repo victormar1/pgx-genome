@@ -133,9 +133,10 @@ bin/pgx_genome.sh \
 ```
 
 Le fichier d'identité porte `patient`, `naissance` et `contexte` (la
-préindication). Son contenu passe par un fichier, jamais en argument : un
-argument est lisible dans la table des processus. Sans identité, le document porte la mention
-« prototype ».
+préindication), comme `exemples/identite.exemple.json`. Son contenu passe par un
+fichier, jamais en argument : un argument est lisible dans la table des
+processus. Il ne change que l'en-tête du compte rendu : sans lui, les résultats
+sont les mêmes et le document porte la mention « prototype ».
 
 Un lot, avec tableau de bord :
 
@@ -187,7 +188,7 @@ outils/         les générateurs de ressources, les contrôles, les hooks
 tests/          491 cas, vérifiés par mutation testing
 doc/            mode d'emploi, flux de fichiers, dossier de validation, glossaire, figures
 env/            dépendances Python, digests des conteneurs, image PyPGx
-exemples/       un manifeste type, une recette Nextflow
+exemples/       un manifeste type, un fichier d'identité type, une recette Nextflow
 bench/          l'outillage qui refait la validation, ses vérités, le génome de qualification
 .github/        la CI : tests, contrôles du dépôt, messages de commit
 ```
