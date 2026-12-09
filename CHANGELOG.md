@@ -8,6 +8,38 @@ incrémente au moins le rang mineur et déclenche la revalidation décrite dans
 La version du module figure dans `provenance.json` et au pied du compte rendu.
 Elle ne vaut aucune déclaration de conformité.
 
+## 0.6.2
+
+Le module lit les deux nommages de GRCh38, `chr1` … `chrM` et `1` … `MT`. Aucun
+résultat rendu ne change sur les entrées déjà validées, d'où le rang correctif.
+
+**Entrées.** L'alignement et le fichier de variants peuvent nommer leurs contigs
+sans préfixe, l'un, l'autre ou les deux : la recevabilité relève le nom de chaque
+contig dans chaque fichier (`contigs.py`), sans option. Un fichier qui nomme un
+même contig de deux façons est refusé. Des entrées préfixées se lisent comme
+avant.
+
+**Assemblage.** Chaque contig primaire présent dans l'alignement doit avoir la
+longueur qu'il a en GRCh38, que la référence soit fournie ou non. Jusqu'ici, un
+BAM d'un autre assemblage nommé `chr1`, lu sans référence, passait ce contrôle.
+
+**Étages.** Les régions sont traduites vers les noms du fichier interrogé, et ce
+qui en est extrait est rendu au nommage `chr1` : aucun intermédiaire ni aucune
+sortie ne change de forme. Cyrius, dont les contigs sont figés en `chr1`, reçoit
+d'un alignement sans préfixe une extraction renommée des régions qu'il lit.
+
+**Trace.** `provenance.json` porte `entrees.contigs_renommes`, vide pour des
+entrées préfixées.
+
+**Documentation.** Structure et exemple du fichier d'identité
+(`exemples/identite.exemple.json`) ; il ne change que l'en-tête du compte rendu.
+
+**Validation.** Dix génomes, délétion, duplications et hybrides de CYP2D6
+compris : Cyrius rend le même résultat sur l'extraction que sur l'alignement
+entier, et la chaîne rend les mêmes tables depuis des entrées sans préfixe que
+depuis les entrées préfixées (`doc/VALIDATION.md`, § 3.13). 535 cas de test ;
+395 mutants, 395 tués.
+
 ## 0.6.1
 
 Le module lit un individu dans un fichier de variants à plusieurs échantillons.
