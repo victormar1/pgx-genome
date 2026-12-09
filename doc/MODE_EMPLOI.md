@@ -216,6 +216,20 @@ est lisible dans la table des processus et dans les journaux de l'ordonnanceur.
 Sans identité, le document porte la mention « prototype ». Un fichier d'identité
 qui ne nomme aucun patient est une entrée cassée : le compte rendu n'est pas produit.
 
+```json
+{"patient": "NOM Prénom", "naissance": "01/01/1980", "contexte": "néphropathies"}
+```
+
+| Clé | Requise | Portée sur le compte rendu |
+|---|---|---|
+| `patient` | oui | ligne « Patient » ; lève la mention prototype |
+| `naissance` | non | à la suite du nom, telle qu'elle est écrite |
+| `contexte` | non | ligne « Contexte », à la place de `--contexte` |
+
+Le fichier ne change que l'en-tête du compte rendu. Les génotypes, le rapport de
+l'interpréteur et les tables sont les mêmes avec ou sans lui
+(`exemples/identite.exemple.json`).
+
 | Option | Défaut | Rôle |
 |---|---|---|
 | `--echantillon` | nom de l'alignement | identifiant du prélèvement, confronté au VCF et à l'alignement ; colonne lue si le VCF porte plusieurs échantillons |
