@@ -6,7 +6,9 @@ n'y leve aucune erreur, l'interpreteur rend simplement « indetermine » et le
 compte rendu perd une recommandation sans que rien ne le signale.
 """
 import io
+import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -98,6 +100,45 @@ class Cyp2d6(unittest.TestCase):
             g, err = self.lis(brut)
             self.assertIsNone(g)
             self.assertIn("aucun diplotype", err)
+
+    def sans_diplotype(self, appel):
+        """Le motif rendu quand Cyrius ne nomme aucun diplotype, son detail
+        etant depose a cote de son tableau."""
+        d = tempfile.mkdtemp(prefix="pgx_d6_")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        with io.open(os.path.join(d, "cyp2d6.tsv"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("Sample\tGenotype\tFilter\nECH\tNone\tNone\n")
+        if appel is not None:
+            with io.open(os.path.join(d, "cyp2d6.json"), "w", encoding="utf-8") as fh:
+                fh.write(appel if isinstance(appel, str) else json.dumps({"ECH": appel}))
+        g, err = a.cyp2d6(os.path.join(d, "cyp2d6.tsv"))
+        self.assertIsNone(g)
+        self.assertIn("aucun diplotype rendu", err)
+        return err
+
+    def test_le_motif_dit_a_quelle_etape_cyrius_s_est_arrete(self):
+        # Sans lui, la trace dit seulement que le gene manque : il faut aller
+        # chercher un second fichier sur le poste qui a lance l'analyse.
+        vide = dict.fromkeys(("Total_CN", "Spacer_CN", "Total_CN_raw", "Variants_called",
+                              "CNV_group", "Genotype", "Filter", "Call_info"))
+        for appel, attendu in (
+                (dict(vide, Coverage_MAD=0.0, Median_depth=0.0),
+                 "aucune lecture comptee sur les regions de normalisation"),
+                (dict(vide, Coverage_MAD=0.142, Median_depth=71.2, Total_CN_raw=3.47),
+                 "nombre de copies non tranche (valeur brute 3.47, dispersion de la profondeur 0.142)"),
+                (dict(vide, Total_CN=11, Total_CN_raw=11.02, CNV_group=None),
+                 "remaniement non reconnu (11 copies)"),
+                (dict(vide, Total_CN=5, Total_CN_raw=5.1, CNV_group="star68",
+                      Variants_called=["g.42128945C>T"], Call_info="no_match"),
+                 "aucune combinaison d'alleles repertories ne correspond (5 copies, groupe star68)")):
+            self.assertTrue(self.sans_diplotype(appel).endswith(" : " + attendu),
+                            self.sans_diplotype(appel))
+
+    def test_sans_detail_lisible_le_motif_reste_nu(self):
+        # Le detail est une aide au diagnostic : absent ou casse, il ne doit ni
+        # arreter l'etage ni faire inventer une cause.
+        for appel in (None, "{", "[]", "{}", '{"ECH": null}', '{"ECH": {}}'):
+            self.assertEqual(self.sans_diplotype(appel), "aucun diplotype rendu", appel)
 
     def test_fichier_absent_ou_vide(self):
         g, err = a.cyp2d6(ABSENT)

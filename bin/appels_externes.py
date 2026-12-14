@@ -11,7 +11,34 @@ rend un resultat indetermine et ne leve aucune erreur.
 MT-RNR1 est haploide : l interpreteur attend un allele seul, pas une paire. Ses
 vingt-quatre noms d alleles sont ceux de PyPGx, a l identique.
 """
-import argparse, csv, os, re, sys
+import argparse, csv, json, os, re, sys
+
+
+def sans_diplotype(chemin):
+    """A quelle etape Cyrius s est arrete, lu dans le detail qu il depose a cote
+    de son tableau. Il renonce a quatre endroits, dans cet ordre : la profondeur
+    de reference, le nombre de copies, le type de remaniement, puis le nom des
+    alleles. Le motif va a la trace, qui suffit alors au diagnostic. Un detail
+    absent ou illisible ne dit rien : aucune cause n est supposee."""
+    try:
+        with open(chemin, encoding="utf-8") as fh:
+            appel = next(iter(json.load(fh).values()))
+        brut, copies = appel.get("Total_CN_raw"), appel.get("Total_CN")
+        if not {"Total_CN_raw", "Total_CN", "Variants_called"} <= set(appel):
+            return ""
+    except (OSError, ValueError, AttributeError, StopIteration):
+        return ""
+    if brut is None:
+        return "aucune lecture comptee sur les regions de normalisation"
+    if copies is None:
+        return "nombre de copies non tranche (valeur brute %s, dispersion de la profondeur %s)" % (
+            brut, appel.get("Coverage_MAD"))
+    groupe = appel.get("CNV_group")
+    if appel["Variants_called"] is None:
+        return "remaniement non reconnu (%s copies%s)" % (
+            copies, ", groupe %s" % groupe if groupe else "")
+    return "aucune combinaison d'alleles repertories ne correspond (%s copies, groupe %s)" % (
+        copies, groupe)
 
 
 def cyp2d6(chemin):
@@ -23,7 +50,8 @@ def cyp2d6(chemin):
         return None, "fichier vide"
     g = (lignes[0].get("Genotype") or "").strip()
     if not g or g == "None":
-        return None, "aucun diplotype rendu"
+        motif = sans_diplotype(os.path.splitext(chemin)[0] + ".json")
+        return None, "aucun diplotype rendu" + (" : " + motif if motif else "")
     # Une paire, et une seule. Cyrius separe par un point-virgule les lectures
     # entre lesquelles il n a pas tranche ; l interpreteur s arrete sur une
     # telle ligne, et en choisir une serait affirmer ce que l outil n a pas dit.

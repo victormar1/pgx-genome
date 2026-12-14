@@ -625,6 +625,21 @@ class Execution(unittest.TestCase):
                 self.assertNotIn("CYP2D6", fh.read())
         self.assertIn("LowQ_high_CN", self.trace_de("*1/*2x3", "LowQ_high_CN"))
 
+    def test_la_trace_dit_pourquoi_cyrius_n_a_rendu_aucun_diplotype(self):
+        # La trace est le fichier qu'un laboratoire renvoie : elle doit suffire
+        # a savoir ou l'outil s'est arrete, sans redemander son detail.
+        detail = json.dumps({"x": {"Coverage_MAD": 0.142, "Median_depth": 71.2,
+                                   "Total_CN": None, "Total_CN_raw": 3.47,
+                                   "Variants_called": None, "CNV_group": None}})
+        r = self.lancer(FAUX_D6="None", FAUX_D6_FILTRE="None", FAUX_D6_DETAIL=detail)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        e = self.trace()["etages"]["cyp2d6"]
+        self.assertEqual(e["etat"], "SANS_RESULTAT")
+        self.assertEqual(e["detail"], "aucun diplotype rendu : nombre de copies non tranche "
+                                      "(valeur brute 3.47, dispersion de la profondeur 0.142)")
+        # Sans detail, aucune cause n'est avancee.
+        self.assertEqual(self.trace_de("None", "None"), "aucun diplotype rendu")
+
     def trace_de(self, d6, filtre):
         self.lancer(FAUX_D6=d6, FAUX_D6_FILTRE=filtre)
         return self.trace()["etages"]["cyp2d6"]["detail"]
