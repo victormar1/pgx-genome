@@ -29,7 +29,13 @@ sortie ne change de forme. Cyrius, dont les contigs sont figés en `chr1`, reço
 d'un alignement sans préfixe une extraction renommée des régions qu'il lit.
 
 **Trace.** `provenance.json` porte `entrees.contigs_renommes`, vide pour des
-entrées préfixées.
+entrées préfixées. Quand Cyrius ne rend aucun diplotype, l'étage CYP2D6 y dit à
+quelle étape l'outil s'est arrêté : profondeur de référence, nombre de copies,
+type de remaniement ou nom des allèles.
+
+**Compte rendu.** Sans fichier d'identité, la mention devient « prototype,
+identité non fournie ». Elle n'affirme plus que le génome est public ni qu'il ne
+concerne aucun patient, ce que le module ne sait pas.
 
 **Documentation.** Structure et exemple du fichier d'identité
 (`exemples/identite.exemple.json`) ; il ne change que l'en-tête du compte rendu.
@@ -37,8 +43,8 @@ entrées préfixées.
 **Validation.** Dix génomes, délétion, duplications et hybrides de CYP2D6
 compris : Cyrius rend le même résultat sur l'extraction que sur l'alignement
 entier, et la chaîne rend les mêmes tables depuis des entrées sans préfixe que
-depuis les entrées préfixées (`doc/VALIDATION.md`, § 3.13). 535 cas de test ;
-395 mutants, 395 tués.
+depuis les entrées préfixées (`doc/VALIDATION.md`, § 3.13). 540 cas de test ;
+406 mutants, 406 tués.
 
 ## 0.6.1
 

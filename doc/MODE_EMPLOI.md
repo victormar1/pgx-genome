@@ -231,7 +231,9 @@ bin/pgx_genome.sh \
 Le fichier d'identité porte `patient`, `naissance` et `contexte` (la
 préindication). Il passe par un chemin, jamais par des arguments : un argument
 est lisible dans la table des processus et dans les journaux de l'ordonnanceur.
-Sans identité, le document porte la mention « prototype ». Un fichier d'identité
+Sans identité, le document porte la mention « prototype, identité non fournie » :
+elle constate l'absence d'identité et ne dit rien de l'origine du génome, que le
+module ne connaît pas. Un fichier d'identité
 qui ne nomme aucun patient est une entrée cassée : le compte rendu n'est pas produit.
 
 ```json
@@ -504,6 +506,18 @@ choisir une serait affirmer ce que l'outil n'a pas dit, et les phénotypes diff�
 d'une lecture à l'autre ; l'interpréteur refuse d'ailleurs une telle ligne et
 s'arrête, ce qui ferait perdre tout le génome.
 
+Quand l'outil ne rend aucun diplotype, `provenance.json` dit à quelle étape il
+s'est arrêté, d'après le détail qu'il dépose (`travail/cyp2d6.json`) :
+
+| Motif porté par la trace | Ce que l'outil n'a pas pu établir |
+|---|---|
+| aucune lecture comptée sur les régions de normalisation | la profondeur de référence |
+| nombre de copies non tranché (valeur brute, dispersion de la profondeur) | le nombre de copies du locus |
+| remaniement non reconnu (copies, groupe) | le type de remaniement |
+| aucune combinaison d'allèles répertoriés ne correspond (copies, groupe) | le nom des allèles |
+
+Sans ce détail, la trace porte « aucun diplotype rendu », sans cause supposée.
+
 **4. HLA.** Même situation. Les lectures du complexe majeur sont extraites de la
 tranche et typées séparément. L'étage échoue en dessous de deux cents paires.
 
@@ -587,7 +601,8 @@ inverserait le sens du compte rendu.
 
 **La mention « prototype » tombe avec l'identité, sans option à ajouter.** Une
 option oubliée par la plateforme ferait sortir un compte rendu de patient qui se
-déclare sans patient.
+déclare prototype. La mention n'affirme rien d'autre : écrire « génome public »
+serait faux dès qu'un laboratoire lance l'un des siens sans fichier d'identité.
 
 **Le nom d'un contig ne dit pas son assemblage.** `1` désigne le chromosome 1 de
 GRCh38 comme celui de GRCh37, et `chr1` de même. Lire les deux nommages sans
