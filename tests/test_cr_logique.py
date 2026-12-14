@@ -4,6 +4,7 @@
 C'est la partie qui decide ce que le clinicien lit : une recommandation qui
 disparait ici disparait du document, sans erreur.
 """
+import io
 import os
 import sys
 import unittest
@@ -443,10 +444,33 @@ class Couverture(unittest.TestCase):
 
 class EnTete(unittest.TestCase):
     """Un compte rendu de patient ne doit pas pouvoir sortir avec la mention
-    « ne concerne aucun patient » : elle tombe avec l'identite, sans option."""
+    « prototype » : elle tombe avec l'identite, sans option."""
 
     def test_sans_fichier_d_identite_le_document_est_un_prototype(self):
         self.assertEqual(L.identite(False, {}), ("", "", True))
+
+    def test_la_mention_prototype_n_affirme_rien_sur_le_genome(self):
+        # Le module ne sait pas d'ou vient le genome qu'on lui confie : dire
+        # « genome public » ou « aucun patient » sur une absence d'identite
+        # serait faux des qu'un laboratoire lance l'un des siens.
+        suffixe, pied = L.mention_prototype(True)
+        self.assertEqual(suffixe, " — prototype, identité non fournie")
+        self.assertIn("sans identité de patient", pied)
+        self.assertIn("n'est pas un compte rendu de biologie médicale", pied)
+        for texte in (suffixe, pied):
+            for affirme in ("1000 Genomes", "public", "aucun patient"):
+                self.assertNotIn(affirme, texte)
+        self.assertEqual(L.mention_prototype(False), ("", ""))
+
+    def test_le_document_ne_porte_pas_d_autre_mention_que_celle_la(self):
+        with io.open(os.path.join(RACINE, "bin", "compte_rendu.py"), encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertNotIn("1000 Genomes", source)
+        self.assertNotIn("aucun patient", source)
+        self.assertEqual(source.count("L.mention_prototype("), 1)
+        # Les deux moities sont posees : en tete, a cote du prelevement, et au pied.
+        self.assertIn('("Prélèvement", f"{e_(ECH)}" + MENTION_ENTETE)', source)
+        self.assertIn("Paragraph(MENTION_PIED, st_petit)", source)
 
     def test_l_identite_leve_la_mention(self):
         self.assertEqual(L.identite(True, {"patient": "DUPONT Jean", "naissance": "01/02/1960"}),
