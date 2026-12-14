@@ -17,6 +17,7 @@ docker ou star_caller.py. Les variables FAUX_* reglent une execution :
   FAUX_PAIRES      paires extraites du complexe majeur     (defaut 500)
   FAUX_D6          diplotype rendu par Cyrius              (defaut *1/*2)
   FAUX_D6_FILTRE   filtre que Cyrius lui attache           (defaut PASS)
+  FAUX_D6_DETAIL   detail JSON que Cyrius depose a cote    (defaut {})
   FAUX_PANNE       defaillance a simuler : sort_tue, index_tue, collate,
                    optitype, vcf_illisible, quickcheck, d6_illisible,
                    reheader, index_s
@@ -331,7 +332,7 @@ def cyrius(a):
                                    os.environ.get("FAUX_D6_FILTRE", "PASS")))
     if PANNE == "d6_illisible":
         ecrire(os.path.join(d, "x.tsv"), b"Sample\tGenotype\tFilter\nx\t\xff\xfe\tPASS\n")
-    ecrire(os.path.join(d, "x.json"), b"{}")
+    ecrire(os.path.join(d, "x.json"), os.environ.get("FAUX_D6_DETAIL", "{}").encode("utf-8"))
     return 0
 
 
