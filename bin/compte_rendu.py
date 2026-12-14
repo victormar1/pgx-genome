@@ -170,7 +170,8 @@ ident = []
 if PATIENT:
     ident.append(("Patient", e_(PATIENT)
                   + (f" — né(e) le {e_(NAISSANCE)}" if NAISSANCE else "")))
-ident.append(("Prélèvement", f"{e_(ECH)}" + (" — génome public du projet 1000 Genomes, aucun patient" if proto else "")))
+MENTION_ENTETE, MENTION_PIED = L.mention_prototype(proto)
+ident.append(("Prélèvement", f"{e_(ECH)}" + MENTION_ENTETE))
 ident.append(("Contexte", f"Préindication PFMG : {e_(CONTEXTE)}" if CONTEXTE else
               "Sous-ensemble néphrologie et épilepsie du panel socle RNPGx 2026"))
 INTERPRETABLES = L.interpretables(rep, META) or len(MESURES)
@@ -367,10 +368,8 @@ h.append(Paragraph(
     + f"Les consignes sont traduites du référentiel CPIC, qui fait foi (table de "
       f"traductions {e_(TR.get('version', '?'))})."
     + (f" Texte d'origine conservé pour : {', '.join(NON_TRADUITS)}." if NON_TRADUITS else ""), st_petit))
-if proto:
-    h.append(Paragraph("<b>PROTOTYPE.</b> Établi sur un génome public du projet 1000 Genomes, à des fins de mise au "
-                       "point. Ce document n'est pas un compte rendu de biologie médicale et ne concerne aucun patient.",
-                       st_petit))
+if MENTION_PIED:
+    h.append(Paragraph(MENTION_PIED, st_petit))
 
 SimpleDocTemplate(OUT, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=12 * mm, bottomMargin=10 * mm,
                   title=f"Compte rendu pharmacogénétique {ECH}").build(h)

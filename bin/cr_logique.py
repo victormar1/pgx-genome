@@ -275,6 +275,20 @@ def identite(fournie, contenu):
     return patient, str(contenu.get("naissance") or "").strip(), False
 
 
+def mention_prototype(prototype):
+    """(suffixe de la ligne « Prelevement », mention de pied de page).
+
+    Le module ne sait pas d'ou vient le genome qu'on lui confie. La mention dit
+    donc ce qu'il constate, l'absence d'identite, et rien sur l'origine du
+    prelevement : « genome public » serait faux des qu'un laboratoire lance
+    l'un des siens sans fichier d'identite."""
+    if not prototype:
+        return "", ""
+    return (" — prototype, identité non fournie",
+            "<b>PROTOTYPE.</b> Établi sans identité de patient, à des fins de mise au point. "
+            "Ce document n'est pas un compte rendu de biologie médicale.")
+
+
 def contexte(identite, argument):
     """La preindication vient du fichier d'identite, comme le patient ; un
     argument explicite reste possible et l'emporte sur un fichier qui n'en
