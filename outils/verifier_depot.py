@@ -343,6 +343,16 @@ def controle_coherence():
          else "%d manquante(s), dont %s:%d"
               % (len(pperdues), pperdues[0][0], pperdues[0][1]))
 
+    # Les haplotypes de CYP2D6 que l'etage des appels externes sait ecrire sont
+    # ceux de l'interpreteur, dont le benchmark tient sa propre copie.
+    noms = set(json.load(io.open(os.path.join(R, "haplotypes_cyp2d6.json"),
+                                 encoding="utf-8"))["haplotypes"])
+    ref = set(json.load(io.open(os.path.join(RACINE, "bench", "verites",
+                                             "activite_cyp2d6.json"), encoding="utf-8")))
+    dire(noms == ref, "les haplotypes de CYP2D6 sont ceux de l'interpreteur",
+         "%d haplotypes" % len(noms) if noms == ref
+         else "%d de trop, %d manquants" % (len(noms - ref), len(ref - noms)))
+
 
 # ------------------------------------------------------ 8. la documentation
 # Le code ne part pas sans sa documentation : une option que le mode d'emploi

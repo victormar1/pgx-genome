@@ -862,7 +862,7 @@ else
     # le compte rendu rend alors le gene non analyse.
     dip=$(python3 "$RACINE/bin/appels_externes.py" --cyp2d6 "$D6" 2>>"$JOURNAL"); rc=$?
     case $rc in
-      0) clore OK "$dip (PASS)" "$dip (PASS)";;
+      0) clore OK "$dip" "$dip";;
       3) clore SANS_RESULTAT "sans resultat, $dip" "$dip";;
       *) clore ECHEC "ECHEC (code $rc)" "appels_externes.py code $rc";;
     esac
