@@ -661,6 +661,34 @@ class Execution(unittest.TestCase):
         with open(os.path.join(self.sortie, "travail", "appels_externes.tsv"),
                   encoding="utf-8") as fh:
             self.assertIn("CYP2D6\t*36 + *10/*4\n", fh.read())
+        self.assertEqual(self.trace()["etages"]["cyp2d6"]["detail"], "*36 + *10/*4 (PASS)")
+        # Le journal dit la meme chose que la trace, et une seule fois.
+        with open(os.path.join(self.sortie, "journal.txt"), encoding="utf-8") as fh:
+            journal = fh.read()
+        self.assertIn(" : *36 + *10/*4 (PASS)\n", journal)
+        self.assertNotIn("(PASS) (PASS)", journal)
+
+    def test_un_cyp2d6_part_sous_l_ecriture_de_l_interpreteur(self):
+        # Sous l'ecriture de Cyrius, l'interpreteur rendrait le gene indetermine
+        # sans rien signaler. La trace garde ce que l'outil avait ecrit.
+        for d6, transmis, detail in (
+                ("*1/*36+*36+*10", "*1/*36x2 + *10",
+                 "*1/*36x2 + *10 (PASS), ecrit *1/*36+*36+*10 par Cyrius"),
+                ("*1/*2x3", "*1/*2x≥3", "*1/*2x≥3 (PASS), ecrit *1/*2x3 par Cyrius"),
+                ("*10/*36+*36+*83+*10", "*10/*36 + *36 + *83 + *10",
+                 "*10/*36 + *36 + *83 + *10 (PASS), haplotype *36 + *36 + *83 + *10 "
+                 "sans ecriture connue de l'interpreteur")):
+            r = self.lancer(FAUX_D6=d6)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(self.etat("cyp2d6"), "OK", d6)
+            with open(os.path.join(self.sortie, "travail", "appels_externes.tsv"),
+                      encoding="utf-8") as fh:
+                self.assertIn("CYP2D6\t%s\n" % transmis, fh.read())
+            self.assertEqual(self.trace()["etages"]["cyp2d6"]["detail"], detail)
+            # L'etage des appels externes le redit au journal, a cote des autres
+            # notes : c'est lui qui ecrit la ligne transmise.
+            with open(os.path.join(self.sortie, "journal.txt"), encoding="utf-8") as fh:
+                self.assertIn("  note : CYP2D6 : " + detail.split(", ", 1)[1], fh.read())
 
     def test_un_fichier_d_identite_sans_patient_ne_rend_pas_de_compte_rendu(self):
         ident = os.path.join(self.d, "identite.json")

@@ -140,6 +140,154 @@ class Cyp2d6(unittest.TestCase):
         for appel in (None, "{", "[]", "{}", '{"ECH": null}', '{"ECH": {}}'):
             self.assertEqual(self.sans_diplotype(appel), "aucun diplotype rendu", appel)
 
+    # ------------------------------------------ l'ecriture de l'interpreteur
+    # L'interpreteur n'additionne pas les copies d'un haplotype : il cherche son
+    # nom entier dans sa table, et rend « indetermine » sans erreur sur un nom
+    # qu'il n'y trouve pas. Cyrius ecrit le meme haplotype autrement.
+    def test_des_copies_repetees_prennent_l_ecriture_de_l_interpreteur(self):
+        for brut, attendu in (("*1/*36+*36+*10", "*1/*36x2 + *10"),
+                              ("*36+*36/*41", "*36x2/*41"),
+                              ("*36+*10/*36+*36+*10", "*36 + *10/*36x2 + *10"),
+                              ("*36+*36+*10+*10/*5", "*36x2 + *10x2/*5"),
+                              ("*2+*2/*1", "*2x2/*1")):
+            self.assertEqual(self.lis(brut), (attendu, None), brut)
+
+    def test_un_sous_allele_est_ramene_a_son_allele(self):
+        # « *4 + *4 » n'est pas mieux compris que « *4.013 + *4 » : retirer le
+        # sous-allele ne suffit pas, les copies doivent aussi etre regroupees.
+        for brut, attendu in (("*1/*4.013+*4", "*1/*4x2"),
+                              ("*4/*4.013+*4", "*4/*4x2"),
+                              ("*1/*4.013", "*1/*4"),
+                              ("*1.002/*2", "*1/*2")):
+            self.assertEqual(self.lis(brut), (attendu, None), brut)
+
+    def test_l_ordre_d_un_tandem_est_celui_de_l_interpreteur(self):
+        for brut, attendu in (("*1/*10+*36", "*1/*36 + *10"),
+                              ("*1/*4+*68", "*1/*68 + *4"),
+                              ("*1/*10+*36+*36", "*1/*36x2 + *10"),
+                              ("*4+*68+*68+*13/*1", "*13 + *68x2 + *4/*1")):
+            self.assertEqual(self.lis(brut), (attendu, None), brut)
+
+    def test_trois_copies_et_plus_prennent_l_ecriture_ouverte(self):
+        # « *2x3 » sort indetermine alors que c'est un metaboliseur ultrarapide ;
+        # l'interpreteur ne connait que « *2x≥3 ». Une ecriture exacte, quand
+        # elle existe, l'emporte : « *41x3 » n'a pas la fonction d'un « x≥3 ».
+        for brut, attendu in (("*1/*2x3", "*1/*2x≥3"),
+                              ("*1/*1x4", "*1/*1x≥3"),
+                              ("*4x3/*1", "*4x≥3/*1"),
+                              ("*1/*2+*2+*2", "*1/*2x≥3"),
+                              ("*1/*41x3", "*1/*41x3")):
+            self.assertEqual(self.lis(brut), (attendu, None), brut)
+
+    def test_l_ecriture_ouverte_ne_vaut_qu_a_partir_de_trois_copies_et_faute_d_exacte(self):
+        # Sur une table qui porterait les deux, l'exacte designe l'haplotype lu.
+        self.assertEqual(a.ecriture("*9+*9+*9", {"*9x3", "*9x≥3"}), ("*9x3", True))
+        self.assertEqual(a.ecriture("*9+*9+*9", {"*9x≥3"}), ("*9x≥3", True))
+        self.assertEqual(a.ecriture("*9+*9", {"*9x≥3"}), ("*9 + *9", False))
+
+    def test_au_dela_de_quatre_alleles_distincts_rien_n_est_essaye(self):
+        # Le nombre d'ordres a essayer croit en factorielle : une ligne
+        # malformee ne doit pas immobiliser l'etage.
+        self.assertEqual(a.ecriture("*1+*2+*3+*4+*5", {"*5 + *4 + *3 + *2 + *1"}),
+                         ("*1 + *2 + *3 + *4 + *5", False))
+        self.assertEqual(a.ecriture("*1+*2+*3+*4", {"*4 + *3 + *2 + *1"}),
+                         ("*4 + *3 + *2 + *1", True))
+
+    def test_un_haplotype_sans_ecriture_connue_est_transmis_tel_quel(self):
+        # Aucune ecriture de la table ne le designe : le rapprocher d'un voisin
+        # serait lui preter une fonction que personne ne lui a attribuee.
+        for brut, attendu in (("*10/*36+*36+*83+*10", "*10/*36 + *36 + *83 + *10"),
+                              ("*1+*90/*36+*10", "*1 + *90/*36 + *10"),
+                              ("*4/*68+*68+*4", "*4/*68 + *68 + *4"),
+                              ("*1/*10x3", "*1/*10x3"),
+                              ("*1/*41x4", "*1/*41x4"),
+                              ("*1/*999", "*1/*999"),
+                              ("*1/DUP", "*1/DUP")):
+            self.assertEqual(self.lis(brut), (attendu, None), brut)
+        # Un nom que l'etage ne sait pas lire n'est pas pour autant connu.
+        for nom in ("DUP", "*10A + *4"):
+            self.assertEqual(a.ecriture(nom, a.haplotypes_connus()), (nom, False))
+
+    def test_une_ecriture_deja_connue_ne_change_pas(self):
+        connus = a.haplotypes_connus()
+        self.assertGreater(len(connus), 150)
+        for nom in sorted(connus):
+            self.assertEqual(a.ecriture(nom, connus), (nom, True), nom)
+            self.assertEqual(self.lis("*1/" + nom), ("*1/" + nom, None), nom)
+
+    def test_la_table_livree_est_celle_de_l_interpreteur(self):
+        # Elle se compare a la copie que le benchmark tient de la meme version
+        # de l'interpreteur : une table tronquee laisserait des haplotypes
+        # connus sans traduction, sans que rien ne le montre.
+        with io.open(os.path.join(RACINE, "bench", "verites", "activite_cyp2d6.json"),
+                     encoding="utf-8") as fh:
+            self.assertEqual(a.haplotypes_connus(), frozenset(json.load(fh)))
+        for nom in ("*36x2 + *10", "*4x2", "*2x≥3", "*68 + *4"):
+            self.assertIn(nom, a.haplotypes_connus())
+
+    def test_une_table_absente_ou_vide_arrete_l_etage(self):
+        # Sans table, tout serait transmis tel quel : le defaut reviendrait
+        # sans bruit. Mieux vaut un etage en echec.
+        with self.assertRaises((OSError, ValueError)):
+            a.haplotypes_connus(ABSENT)
+        f = fichier('{"haplotypes": []}')
+        try:
+            with self.assertRaises(ValueError):
+                a.haplotypes_connus(f)
+        finally:
+            os.unlink(f)
+
+    def juge(self, genotype):
+        f = fichier("Genotype\tFilter\n%s\tPASS\n" % genotype)
+        try:
+            return a.juger(f)
+        finally:
+            os.unlink(f)
+
+    def test_la_note_dit_ce_que_cyrius_avait_ecrit(self):
+        # Le compte rendu porte l'ecriture transmise ; la trace doit permettre
+        # de remonter a celle de l'outil.
+        self.assertEqual(self.juge("*1/*36+*36+*10"),
+                         ("*1/*36x2 + *10", None, "ecrit *1/*36+*36+*10 par Cyrius"))
+        # Des espaces ajoutes ne sont pas une autre ecriture.
+        self.assertEqual(self.juge("*1/*36+*10"), ("*1/*36 + *10", None, ""))
+        self.assertEqual(self.juge("*1/*4"), ("*1/*4", None, ""))
+
+    def test_la_note_nomme_l_haplotype_que_l_interpreteur_ne_connait_pas(self):
+        # Sans elle, « indetermine » se lit comme un allele sans fonction
+        # attribuee, ce qui n'est pas la meme situation.
+        g, err, note = self.juge("*10/*36+*36+*83+*10")
+        self.assertEqual((g, err), ("*10/*36 + *36 + *83 + *10", None))
+        self.assertEqual(note, "haplotype *36 + *36 + *83 + *10 sans ecriture connue de l'interpreteur")
+        g, err, note = self.juge("*2x3/*1+*90")
+        self.assertEqual(g, "*2x≥3/*1 + *90")
+        self.assertEqual(note, "ecrit *2x3/*1+*90 par Cyrius ; haplotype *1 + *90 sans ecriture "
+                               "connue de l'interpreteur")
+
+    def test_un_refus_ne_porte_pas_de_note(self):
+        self.assertEqual(self.juge("*1/*2;*1/*41")[0], None)
+        self.assertEqual(self.juge("*1/*2;*1/*41")[2], "")
+
+    def test_le_jugement_seul_imprime_l_ecriture_transmise_et_sa_note(self):
+        # Sa sortie devient le detail de l'etage dans la trace. Elle part en
+        # UTF-8 quel que soit le reglage regional du poste : « ≥ » ferait sinon
+        # planter l'etage sur un metaboliseur ultrarapide.
+        import subprocess
+        script = os.path.join(RACINE, "bin", "appels_externes.py")
+        for brut, attendu in (
+                ("*1/*4", "*1/*4 (PASS)\n"),
+                ("*1/*36+*36+*10", "*1/*36x2 + *10 (PASS), ecrit *1/*36+*36+*10 par Cyrius\n"),
+                ("*1/*2x3", "*1/*2x≥3 (PASS), ecrit *1/*2x3 par Cyrius\n")):
+            f = fichier("Genotype\tFilter\n%s\tPASS\n" % brut)
+            try:
+                r = subprocess.run([sys.executable, "-B", script, "--cyp2d6", f],
+                                   capture_output=True,
+                                   env=dict(os.environ, PYTHONIOENCODING="ascii", PYTHONUTF8="0"))
+            finally:
+                os.unlink(f)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.decode("utf-8").replace("\r\n", "\n"), attendu, brut)
+
     def test_fichier_absent_ou_vide(self):
         g, err = a.cyp2d6(ABSENT)
         self.assertIsNone(g)
