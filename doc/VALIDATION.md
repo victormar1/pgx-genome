@@ -101,6 +101,19 @@ par rapport à leur fréquence en population.
 
 <p align="center"><img src="figures/hla_a_risque.svg" alt="Allèles HLA à risque : 81 porteurs sur 81 retrouvés, 0 faux positif" width="720"></p>
 
+B\*15:11 n'a qu'un porteur dans la cohorte. Les deux autres porteurs que compte
+le typage Sanger du 1000 Genomes, HG00581 et NA18570, ont été passés à part,
+hors du calcul ci-dessus :
+
+| Prélèvement | HLA-B, module | HLA-B, vérité Sanger | B\*15:11 |
+|---|---|---|---|
+| HG00581 | \*15:11 / \*40:01 | \*15:11 / \*40:01 | retrouvé |
+| NA18570 | \*15:01 / \*15:11 | \*15:01 / \*15:11 | retrouvé |
+
+Soit trois porteurs sur trois. Sur NA18570, HLA-A est rendu \*02:01 / \*02:01
+quand la vérité dit \*02:01 / \*02:06 : un écart de second champ de plus dans la
+famille A\*02 (4.4).
+
 Les neuf écarts portent tous sur le second champ d'un allèle HLA, sans
 conséquence de prescription ; ils sont détaillés en 4.4.
 

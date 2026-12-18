@@ -37,7 +37,8 @@ d'écriture, 12 gagnent le phénotype que donne la somme de leurs copies, et
 aucun autre gène ne change (`doc/VALIDATION.md`, § 3.14). Deux génomes perdent
 au compte rendu la consigne de l'amitriptyline, que le CPIC classe optionnelle
 une fois CYP2D6 connu. Les haplotypes sans nom dans la table restent
-indéterminés (§ 4.10).
+indéterminés (§ 4.10). Deux porteurs de B\*15:11 hors cohorte sont ajoutés :
+l'allèle est retrouvé chez les trois porteurs typés (§ 3.1).
 
 ## 0.6.2
 
