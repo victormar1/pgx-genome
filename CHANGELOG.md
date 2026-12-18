@@ -8,6 +8,37 @@ incrémente au moins le rang mineur et déclenche la revalidation décrite dans
 La version du module figure dans `provenance.json` et au pied du compte rendu.
 Elle ne vaut aucune déclaration de conformité.
 
+## 0.6.3
+
+Un diplotype de CYP2D6 juste sortait « non interprétable » quand il portait
+deux copies d'un même allèle ou un sous-allèle. Correction d'un défaut : le
+diplotype rendu ne change pas, son phénotype est désormais rendu.
+
+**Appels externes.** L'interpréteur cherche le nom entier d'un haplotype dans
+sa table, sans additionner les copies ni retirer un sous-allèle. Chaque
+haplotype de CYP2D6 lui est donc transmis sous le nom de cette table :
+`*36 + *36 + *10` devient `*36x2 + *10`, `*4.013 + *4` devient `*4x2`, trois
+copies et plus d'un même allèle s'écrivent `x≥3`. Seul le nom change. Un
+haplotype sans nom dans la table part tel qu'il a été lu.
+
+**Ressource.** `haplotypes_cyp2d6.json`, les 184 noms que l'interpréteur sait
+lire, tirés de son archive par `outils/construire_haplotypes_cyp2d6.py`. Son
+empreinte figure dans `provenance.json` avec les autres ressources.
+
+**Trace.** L'étage CYP2D6 et le journal disent ce que Cyrius avait écrit quand
+l'écriture transmise diffère, et nomment l'haplotype que l'interpréteur ne
+connaît pas.
+
+**Compte rendu.** Le diplotype s'affiche sous l'écriture transmise.
+
+**Validation.** Le benchmark est rejoué de bout en bout, la validation
+orthogonale depuis ses intermédiaires : sur 454 exécutions, 13 changent
+d'écriture, 12 gagnent le phénotype que donne la somme de leurs copies, et
+aucun autre gène ne change (`doc/VALIDATION.md`, § 3.14). Deux génomes perdent
+au compte rendu la consigne de l'amitriptyline, que le CPIC classe optionnelle
+une fois CYP2D6 connu. Les haplotypes sans nom dans la table restent
+indéterminés (§ 4.10).
+
 ## 0.6.2
 
 Le module lit les deux nommages de GRCh38, `chr1` … `chrM` et `1` … `MT`. Aucun

@@ -19,7 +19,8 @@ dit comment la refaire.
 | Répétabilité | trois exécutions d'un même génome, aucun écart | 3.2 |
 | Fichier de variants à plusieurs échantillons | 4 génomes lus en fusion, en appel conjoint GATK et DRAGEN, en trio : tables identiques au fichier individuel ou à la colonne extraite à la main ; MT-RNR1 non rendu depuis un appel conjoint | 3.12 |
 | Contigs sans préfixe | 10 génomes lus en `1` … `MT` : mêmes tables qu'en `chr1` ; Cyrius identique sur extraction et sur alignement entier | 3.13 |
-| Code | 540 cas de test ; 406 mutants, 406 tués | 3.6 |
+| Écriture de CYP2D6 | benchmark rejoué en entier, validation orthogonale depuis ses intermédiaires : 13 changent d'écriture, 12 gagnent un phénotype jusque-là indéterminé, aucun autre gène ne bouge | 3.14 |
+| Code | 555 cas de test ; 428 mutants, 428 tués | 3.6 |
 | Débit | 51 génomes par heure sur 24 cœurs | 3.10 |
 
 **Les trois limites qui engagent une plateforme** : un mélange d'échantillons de
@@ -382,9 +383,9 @@ Ces six écarts n'apparaissent pas sous 29 génomes : un échantillon de 9 en do
 
 | Mesure | Résultat |
 |---|---|
-| Cas de test | 540 |
-| Mutation testing, cumulé sur les versions | **406 mutants, 406 tués, 0 survivant** |
-| Contrôles d'intégrité du dépôt | 4 mutants, 4 tués |
+| Cas de test | 555 |
+| Mutation testing, cumulé sur les versions | **428 mutants, 428 tués, 0 survivant** |
+| Contrôles d'intégrité du dépôt | 6 mutants, 6 tués |
 | Reproductibilité du catalogue généré | 3 régénérations, **même hash**, égal à celui du fichier livré |
 
 Ces contrôles valent par ce qu'ils attrapent, et deux défauts leur doivent
@@ -461,8 +462,9 @@ pas » n'est pas une mesure.
 | Refonte de l'orchestration, jugement unique du contrôle qualité et garde-fous du rendu (0.6.0) | 5 | 60, et 20 de typage PyPGx | **0** |
 | Lecture d'un individu dans un fichier à plusieurs, filtre du site réservé au porteur (0.6.1) | 4 | 60 | **0** |
 | Lecture des contigs sans préfixe, contrôle d'assemblage sur la longueur (0.6.2) | 32 | 384, et 128 de typage PyPGx | **0** |
+| Écriture des haplotypes de CYP2D6 (0.6.3) | 454 | 5 448, et 1 816 de typage PyPGx | 13 attendus, sur CYP2D6 seul (3.14) ; **0** ailleurs |
 
-La dernière ligne compare la 0.6.0 à la 0.5.5 sur les mêmes entrées : lot, puis
+La cinquième ligne compare la 0.6.0 à la 0.5.5 sur les mêmes entrées : lot, puis
 un génome étage par étage, en reprise et par la recette Nextflow, sans écart. Le
 comparateur lit le rapport de l'interpréteur et le typage PyPGx, non le document
 rendu : le texte des 5 comptes rendus a donc été comparé à part. Quatre ne
@@ -713,6 +715,73 @@ entrées de cette mesure sont des fichiers publics renommés. La première
 exécution sur de telles données se confronte au génome de qualification
 (`doc/MODE_EMPLOI.md`, § 1.3).
 
+### 3.14 Écriture des haplotypes de CYP2D6
+
+L'interpréteur cherche le nom entier d'un haplotype dans sa table et rend
+« indéterminé », sans erreur, devant un nom qu'il ne porte pas. Jusqu'à la
+0.6.2, un diplotype juste écrit autrement sortait donc non interprétable.
+
+**Ce que l'interpréteur lit**, mesuré sur des appels externes soumis un à un à
+la version embarquée :
+
+| Écriture soumise | Phénotype rendu |
+|---|---|
+| `*4 + *4`, `*4.013 + *4` | indéterminé |
+| `*4x2` | interprété |
+| `*36 + *36 + *10` | indéterminé |
+| `*36x2 + *10` | interprété |
+| `*10 + *36` | indéterminé |
+| `*36 + *10` | interprété |
+| `*2x3`, `*2x4`, `*1x3`, `*4x3` | indéterminé |
+| `*2x≥3` | ultrarapide |
+| `*41x3` | interprété, sous son propre nom |
+
+**Effet sur les deux lots.** Le benchmark est rejoué de bout en bout sur ses
+entrées, 256 prélèvements. La validation orthogonale, dont les alignements ne
+sont pas conservés, est rejouée depuis ses intermédiaires : appels externes,
+interprétation, compte rendu et tables. Chaque rejeu est comparé à l'exécution
+conservée par `outils/comparer_rapports.py`.
+
+| | Benchmark | Validation orthogonale |
+|---|---|---|
+| Exécutions rendues | 243 ; les 13 refus se reproduisent | 211 |
+| Couples gène × génome comparés | 2 916, et 972 de typage PyPGx | 2 532, et 844 de typage PyPGx |
+| Écriture de CYP2D6 changée | 7 | 6 |
+| dont phénotype désormais rendu | **7** | **5** |
+| Autre écart de diplotype ou de phénotype | **0** | **0** |
+| Mesure contre les vérités | mêmes verdicts, mêmes écarts | 2 492 / 2 532, inchangée |
+
+Sur le benchmark, la profondeur, le jugement de chaque position, le périmètre,
+le typage PyPGx, le diplotype de CYP2D6 et la table des variants sont
+identiques octet pour octet sur les 243 génomes ; les tables de génotypes et
+d'annotations ne diffèrent que sur les 7 attendus. Le typage HLA-A et HLA-B est
+identique partout ; HLA-C, que le module ne rend pas, change sur un génome.
+
+| Écriture de Cyrius | Transmise | Exécutions | Phénotypes rendus |
+|---|---|---|---|
+| `*36 + *36 + *10` | `*36x2 + *10` | 10 | normal ou intermédiaire selon l'autre haplotype ; un reste indéterminé, face à `*71`, sans fonction établie |
+| `*4.013 + *4` | `*4x2` | 2 | lent face à `*4`, intermédiaire face à `*1` |
+| `*36 + *36` | `*36x2` | 1 | intermédiaire |
+
+Les douze scores d'activité rendus sont ceux que donne la somme des fonctions
+de chaque copie. Le verdict du comparateur contre les vérités ne change pour
+aucune des treize exécutions : il porte sur le diplotype, que la correction ne
+touche pas. Deux comptes rendus régénérés, lus page à page : la consigne
+attendue paraît — codéine et tramadol à éviter pour le métaboliseur lent — et
+le diplotype s'affiche sous l'écriture transmise.
+
+**Une consigne peut quitter le document.** Douze génomes gagnent les consignes
+de CYP2D6. Deux d'entre eux, métaboliseurs lents de CYP2C19, perdent celle de
+l'amitriptyline : tant que CYP2D6 était indéterminé, le CPIC la donnait sur
+CYP2C19 seul, de force modérée ; les deux gènes connus, il la donne sur leur
+combinaison, de force optionnelle, que le compte rendu ne restitue pas. La
+consigne reste dans le rapport de l'interpréteur.
+
+**Non couvert.** Aucun génome des deux lots ne porte trois copies ou plus d'un
+même allèle : l'écriture `x≥3` n'est éprouvée que sur un détail de Cyrius
+construit, jusqu'au compte rendu. Cyrius et les étages en amont ne sont pas
+rejoués sur la validation orthogonale.
+
 ## 4. Limites connues, à déclarer
 
 **4.1 MT-RNR1 : un seul des trois variants est éprouvé sur porteur réel.** Ses
@@ -842,6 +911,16 @@ contrôle qualité écarte. Le gène sort non conclusif, jamais normal : pour le
 rendre, il faut le fichier individuel ou celui du trio. La colonne et
 l'alignement ne se confrontent que par leurs noms (4.8).
 
+**4.10 Un haplotype de CYP2D6 sans nom dans la table de l'interpréteur sort
+indéterminé.** Le module ne le rapproche d'aucun voisin : il le transmet tel
+qu'il a été lu et le dit dans la trace. Quatre exécutions des deux lots sont
+dans ce cas, pour trois écritures : `*36 + *36 + *83 + *10`, `*68 + *68 + *4`
+et `*1 + *90`. S'y ajoutent les allèles nommés dans la table mais sans fonction
+établie. Un changement de version de l'interpréteur oblige à régénérer la
+table livrée (`outils/construire_haplotypes_cyp2d6.py`) ;
+`outils/verifier_depot.py` la confronte à la table d'activité du benchmark,
+tirée de la même archive, non à l'image en service.
+
 ## 5. Protocole de revalidation
 
 Toute version des outils et des tables est figée dans `provenance.json` par
@@ -878,7 +957,7 @@ l'identique, tables cliniques comprises.
 
 | Outil | Rôle |
 |---|---|
-| `tests/` | 540 cas, vérifiés par mutation testing |
+| `tests/` | 555 cas, vérifiés par mutation testing |
 | `outils/verifier_depot.py` | intégrité des figures, cohérence du périmètre et des comptes annoncés, documentation à jour, syntaxe des scripts, reproductibilité des ressources générées |
 | `outils/cas_construit.py` | exercice d'un allèle absent de la cohorte |
 | `outils/fiche_traductions.py` | fiche de relecture des traductions, classée par usage, avec les entrées inemployées à part |
