@@ -540,8 +540,27 @@ nœud n'est pas acceptable sur une plateforme. Sa ressource de données
 n'est pas copiée dans l'image.
 
 **5. Outside calls.** Met les résultats précédents au format attendu par
-l'interpréteur. Les tandems de CYP2D6 sont écrits avec des espaces autour du plus,
-faute de quoi l'interpréteur rend un résultat indéterminé sans lever d'erreur.
+l'interpréteur. Pour CYP2D6, l'interpréteur cherche le nom entier de chaque
+haplotype dans sa table : il n'additionne pas les copies, ne retire pas un
+sous-allèle, ne réordonne pas un tandem, et rend un résultat indéterminé, sans
+lever d'erreur, devant un nom qu'il ne porte pas. L'étage écrit donc chaque
+haplotype sous le nom de cette table (`ressources/haplotypes_cyp2d6.json`) :
+
+| Écrit par Cyrius | Transmis |
+|---|---|
+| `*36+*10` | `*36 + *10` |
+| `*36+*36+*10` | `*36x2 + *10` |
+| `*4.013+*4` | `*4x2` |
+| `*2x3`, `*2x4` | `*2x≥3` |
+| `*41x3` | `*41x3`, qui a sa propre ligne dans la table |
+
+Seul le nom change, jamais les allèles ni le nombre de copies. Un haplotype sans
+nom dans la table part tel qu'il a été lu, et sort indéterminé : le rapprocher
+d'un voisin serait lui prêter une fonction. Dans les deux cas, la trace le dit,
+à l'étage CYP2D6 de `provenance.json` et au journal : « écrit … par Cyrius »,
+« haplotype … sans écriture connue de l'interpréteur ». Le compte rendu affiche
+l'écriture transmise.
+
 MT-RNR1 est haploïde : un allèle seul, pas une paire. L'étage échoue si un étage
 marqué `OK` n'a pas déposé sa ligne.
 
