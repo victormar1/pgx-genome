@@ -20,7 +20,7 @@ dit comment la refaire.
 | Fichier de variants à plusieurs échantillons | 4 génomes lus en fusion, en appel conjoint GATK et DRAGEN, en trio : tables identiques au fichier individuel ou à la colonne extraite à la main ; MT-RNR1 non rendu depuis un appel conjoint | 3.12 |
 | Contigs sans préfixe | 10 génomes lus en `1` … `MT` : mêmes tables qu'en `chr1` ; Cyrius identique sur extraction et sur alignement entier | 3.13 |
 | Écriture de CYP2D6 | benchmark rejoué en entier, validation orthogonale depuis ses intermédiaires : 13 changent d'écriture, 12 gagnent un phénotype jusque-là indéterminé, aucun autre gène ne bouge | 3.14 |
-| Code | 586 cas de test ; 428 mutants, 428 tués | 3.6 |
+| Code | 586 cas de test ; 459 mutants, 459 tués | 3.6 |
 | Débit | 51 génomes par heure sur 24 cœurs | 3.10 |
 
 **Les trois limites qui engagent une plateforme** : un mélange d'échantillons de
@@ -397,9 +397,13 @@ Ces six écarts n'apparaissent pas sous 29 génomes : un échantillon de 9 en do
 | Mesure | Résultat |
 |---|---|
 | Cas de test | 586 |
-| Mutation testing, cumulé sur les versions | **428 mutants, 428 tués, 0 survivant** |
+| Mutation testing, cumulé sur les versions | **459 mutants, 459 tués, 0 survivant** |
 | Contrôles d'intégrité du dépôt | 6 mutants, 6 tués |
 | Reproductibilité du catalogue généré | 3 régénérations, **même hash**, égal à celui du fichier livré |
+
+En 0.6.4, les 31 défauts réintroduits un par un dans des copies isolées
+ont fait échouer les assertions attendues. Ils portent sur la reprise,
+les fichiers livrés, les contigs, les allèles et le bilan de lot.
 
 Ces contrôles valent par ce qu'ils attrapent, et deux défauts leur doivent
 d'avoir été vus plutôt que relus : un générateur de ressource non déterministe,
@@ -476,6 +480,7 @@ pas » n'est pas une mesure.
 | Lecture d'un individu dans un fichier à plusieurs, filtre du site réservé au porteur (0.6.1) | 4 | 60 | **0** |
 | Lecture des contigs sans préfixe, contrôle d'assemblage sur la longueur (0.6.2) | 32 | 384, et 128 de typage PyPGx | **0** |
 | Écriture des haplotypes de CYP2D6 (0.6.3) | 454 | 5 448, et 1 816 de typage PyPGx | 13 attendus, sur CYP2D6 seul (3.14) ; **0** ailleurs |
+| Contrôle d'entrée, reprise et export des variants (0.6.4) | 454 | 5 448, et 1 816 de typage PyPGx | **0** sur les rapports et les typages. Les allèles du TSV sont contrôlés séparément. |
 
 La cinquième ligne compare la 0.6.0 à la 0.5.5 sur les mêmes entrées : lot, puis
 un génome étage par étage, en reprise et par la recette Nextflow, sans écart. Le
@@ -496,6 +501,58 @@ reproduisent, et la fiche de performance contre les vérités rend les mêmes
 appels et les mêmes écarts que sur le lot conservé. Seul le motif d'un refus
 change : l'alignement refusé pour trois contigs absents l'est maintenant pour ce
 qu'il est, un GRCh37, dont le chromosome 1 mesure 249 250 621 bases.
+
+**Rejeu de la 0.6.4.** Sur les 243 génomes recevables du benchmark et les 211
+du bras A de HPRC, le contrôle qualité est rejoué depuis les VCF filtrés et
+les profondeurs conservées. Les VCF qualifiés décompressés et les appels
+externes sont identiques à ceux de la 0.6.3. Les typages et le VCF prétraité
+sont donc repris pour relancer PharmCAT, le PDF et les trois tables. Le
+comparateur ne relève aucun changement de diplotype, de phénotype ou de
+recommandation. Les tables de génotypes et d'annotations ainsi que la
+confrontation aux vérités HPRC sont identiques octet pour octet.
+Le texte extrait des 454 PDF ne diffère que par la date et la version du
+module. Les 454 blocs de médicaments sont inchangés.
+
+| Export vérifié contre le VCF source | Lignes | Allèles corrigés |
+|---|---:|---:|
+| Benchmark | 1 766 | 24 |
+| HPRC, bras A | 1 435 | 6 |
+| Ensemble | 3 201 | 30 |
+
+Sur les 278 lignes modifiées, 247 changent la liste des allèles alternatifs
+sans changer le génotype, une reprend l'ordre des deux allèles non phasés et
+30 corrigent les allèles portés (27 NUDT15, 2 TPMT, 1 CYP3A4). Les 3 201
+triplets référence, allèles alternatifs et génotype concordent avec la ligne
+source. Les seuils de qualité et le périmètre restent inchangés.
+
+**Depuis les CRAM.** Sur les 256 entrées du banc, le contrôle de recevabilité
+retrouve les 243 acceptations et les 13 refus de la 0.6.3. Le génome de
+qualification retrouve ses 12 résultats et ses 4 typages complémentaires.
+Deux copies du VCF, l'une privée du chromosome 7
+et l'autre déclarant une longueur incompatible avec GRCh38 sur le chromosome 1,
+sont refusées à l'entrée sans rapport. Le lot ciblé de 18 génomes reproduit
+les 13 refus, l'échec de CYP2D6 et les 4 réussites attendues. Les 18 lignes
+figurent au bilan et le code du lot vaut 1. Les 5 rapports produits et les
+15 tables concordent avec le rejeu. Seule la recevabilité a été rejouée
+depuis les alignements pour les 256 entrées du banc.
+
+**Environnement du rejeu.** Le banc monte les données PyPGx 0.25.0
+(`746861c`) avec le typeur 0.27.0 et utilise Cyrius `7c060db`. Les images
+n'ont pas changé. Pour PyPGx, construit localement, l'empreinte est celle de
+l'image locale.
+
+| Image | SHA-256 |
+|---|---|
+| bcftools 1.24 | `a3e0d3007ffe325c409b398f660840a3e7574d076219c6e82fc994ced87d47c3` |
+| PharmCAT 3.4.0 | `bc498d55c33094002bd7e14221a6b3fcd7243a587675369bc1a5ecf6ac0e5319` |
+| OptiType 1.3.5 | `58df597bc629ff3dccde13cf59a4de5935b971421f6b7a61dc96b50e2d75e9b1` |
+| PyPGx 0.27.0 | `46358853f8fa48a95f1422a724ca4dacc83b92022f359cbc9d06c47a15bcb226` |
+
+**Contrôles de reprise.** La lecture de trois PDF avec identités fictives
+confirme le remplacement de l'identité à chemin constant. Avec Nextflow
+25.04.6 en local et les doublures du dépôt, une relance après suppression
+du PDF le recrée. Un doublon, une entrée absente et un lot entièrement
+refusé restent visibles au bilan et entraînent un code non nul.
 
 **Témoin négatif.** Un alignement réduit à 1 % de ses lectures est refusé par le
 critère de couverture, sans compte rendu : un échantillon presque vide ne ressort

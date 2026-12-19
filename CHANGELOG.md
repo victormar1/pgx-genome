@@ -8,6 +8,28 @@ incrémente au moins le rang mineur et déclenche la revalidation décrite dans
 La version du module figure dans `provenance.json` et au pied du compte rendu.
 Elle ne vaut aucune déclaration de conformité.
 
+## 0.6.4
+
+Une reprise pouvait conserver un PDF au nom du patient précédent. Le module
+régénère les rendus personnalisés et vérifie les cinq fichiers livrés avant
+de sauter un calcul. Une relance isolée invalide les fichiers en aval.
+
+Le module refuse un chromosome requis absent du VCF ou de longueur
+incompatible avec GRCh38. La table des variants décode chaque génotype avec
+les allèles de sa ligne du VCF, y compris sur les sites décomposés.
+
+Le bilan garde une ligne par demande, refus et doublons compris. Un lot
+incomplet renvoie un code non nul, même si le dossier contenait déjà un
+résultat complet. La recette Nextflow suit les mêmes règles.
+
+**Validation.** Les 30 erreurs d'allèles relevées sur 3 201 lignes de
+variants sont corrigées. Les 454 rapports rejoués depuis les intermédiaires
+conservés donnent les mêmes diplotypes, phénotypes et recommandations
+(`doc/VALIDATION.md`, § 3.8). Pour corriger les exports antérieurs, repartir
+du VCF et refaire le contrôle qualité. La note de la 0.6.3 est rectifiée
+sur l'amitriptyline. Les instructions d'installation indiquent désormais
+les versions employées sur le banc, PyPGx 0.27.0 et données 0.25.0.
+
 ## 0.6.3
 
 Un diplotype de CYP2D6 juste sortait « non interprétable » quand il portait
