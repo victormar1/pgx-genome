@@ -289,6 +289,8 @@ def classer(info, champs, lu, gq_min, prof_min, ignorer_filtre=False, equilibre=
     heteroplasmie et non un defaut.
     """
     gt, gq, dp = genotype(champs) if champs else (None, None, None)
+    if champs and len(champs) >= 10 and gt is None and info.get("type") != "vntr":
+        return "non appelee"
     if info.get("type") == "vntr" or gt is None:
         # Un VNTR ne se genotype pas en lectures courtes : on mesure sa
         # couverture et on s arrete la. Le pretendre appele serait un resultat

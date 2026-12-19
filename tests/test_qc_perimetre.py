@@ -631,6 +631,11 @@ class PlusieursEnregistrements(unittest.TestCase):
     def juge(self, *groupe, **options):
         return q.juger(self.SNV, list(groupe), 30, 20, 10, **options)
 
+    def test_une_colonne_sans_gt_ne_vaut_pas_reference(self):
+        ligne = self.BON[:8] + ["GQ:AD", "99:15,15"]
+        self.assertEqual(self.juge(ligne)[0], "non appelee")
+        self.assertEqual(self.juge()[0], "reference, lue")
+
     def test_un_enregistrement_sans_genotype_ne_cache_pas_celui_qui_en_porte(self):
         # Huit colonnes : un site sans echantillon, qui se lit comme une
         # reference. Le statut de la position est celui du genotype appele.

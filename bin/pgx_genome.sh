@@ -406,15 +406,16 @@ ecarts_assemblage() {
     --requis "$RES/pharmcat_positions.bed" --vises "$RES"/*.bed \
     ${fai:+--fai "$fai"} --sortie "$TABLE_AL" 2>>"$JOURNAL" || printf 'table des contigs non etablie'
 }
-# Les noms que porte le fichier de variants : ceux que declare son en-tete et
-# ceux de son index. L'un des deux suffit ; un appelant n'ecrit pas toujours
-# les declarations, et un contig sans variant n'est pas dans l'index.
+# L'en-tete fixe la longueur, les statistiques de l'index montrent les
+# chromosomes effectivement presents. Un echec de lecture n'est pas une
+# liste de chromosomes vide.
 ecarts_variants() {
-  { BCF view -h "$VCF" 2>>"$JOURNAL" \
-      | awk -F'[=,>]' '/^##contig=<ID=/ {print $3}'
-    BCF index -s "$VCF" 2>>"$JOURNAL" | cut -f1
-  } | sort -u > "$T/noms_variants.txt"
-  python3 "$RACINE/bin/contigs.py" variants --noms "$T/noms_variants.txt" \
+  local index=()
+  if BCF index -s "$VCF" 2>>"$JOURNAL" | cut -f1 > "$T/noms_variants.txt"; then
+    index=(--noms "$T/noms_variants.txt")
+  fi
+  python3 "$RACINE/bin/contigs.py" variants --entete "$T/entete_variants.txt" \
+    "${index[@]}" --requis "$RES/pharmcat_positions.bed" \
     --vises "$RES"/*.bed --sortie "$TABLE_VCF" 2>>"$JOURNAL" \
     || printf 'table des contigs non etablie'
 }
@@ -634,11 +635,12 @@ elif case "$COLONNE" in *,*|^*) true;; *) false;; esac; then
   # une exclusion : la colonne extraite ne serait pas celle demandee.
   REFUS_JOURNAL="la colonne $COLONNE ne peut pas etre extraite du fichier de variants : son nom porte une virgule ou commence par ^"
   REFUS_ETAT="nom de colonne non extractible : $COLONNE"
-elif [ "$(BCF view -h "$VCF" 2>>"$JOURNAL" | grep -c '^##FORMAT=<ID=AD,')" = 0 ]; then
-  # Sans lectures par allele, l'equilibre allelique de chaque heterozygote et le
-  # critere de melange ne se mesurent pas : le controle qualite les sauterait.
-  # grep -c lit tout l'en-tete : sous pipefail, grep -q fermerait le tuyau, et
-  # bcftools, tue par SIGPIPE, ferait refuser un VCF conforme.
+elif ! BCF view -h "$VCF" 2>>"$JOURNAL" \
+       | awk '/^##contig=|^##FORMAT=<ID=AD,/' > "$T/entete_variants.txt"; then
+  REFUS_JOURNAL="en-tete du fichier de variants illisible"
+  REFUS_ETAT="en-tete du VCF illisible"
+elif ! grep -q '^##FORMAT=<ID=AD,' "$T/entete_variants.txt"; then
+  # L'equilibre allelique exige les lectures par allele.
   REFUS_JOURNAL="le fichier de variants ne declare pas AD (lectures par allele)"
   REFUS_ETAT="VCF sans AD"
 elif [ -n "$COLONNE" ] && [ -n "$SM_CRAM" ] && [ "$SM_CRAM" != "$ECH" ] \

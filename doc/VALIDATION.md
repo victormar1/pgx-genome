@@ -20,7 +20,7 @@ dit comment la refaire.
 | Fichier de variants à plusieurs échantillons | 4 génomes lus en fusion, en appel conjoint GATK et DRAGEN, en trio : tables identiques au fichier individuel ou à la colonne extraite à la main ; MT-RNR1 non rendu depuis un appel conjoint | 3.12 |
 | Contigs sans préfixe | 10 génomes lus en `1` … `MT` : mêmes tables qu'en `chr1` ; Cyrius identique sur extraction et sur alignement entier | 3.13 |
 | Écriture de CYP2D6 | benchmark rejoué en entier, validation orthogonale depuis ses intermédiaires : 13 changent d'écriture, 12 gagnent un phénotype jusque-là indéterminé, aucun autre gène ne bouge | 3.14 |
-| Code | 555 cas de test ; 428 mutants, 428 tués | 3.6 |
+| Code | 560 cas de test ; 428 mutants, 428 tués | 3.6 |
 | Débit | 51 génomes par heure sur 24 cœurs | 3.10 |
 
 **Les trois limites qui engagent une plateforme** : un mélange d'échantillons de
@@ -396,7 +396,7 @@ Ces six écarts n'apparaissent pas sous 29 génomes : un échantillon de 9 en do
 
 | Mesure | Résultat |
 |---|---|
-| Cas de test | 555 |
+| Cas de test | 560 |
 | Mutation testing, cumulé sur les versions | **428 mutants, 428 tués, 0 survivant** |
 | Contrôles d'intégrité du dépôt | 6 mutants, 6 tués |
 | Reproductibilité du catalogue généré | 3 régénérations, **même hash**, égal à celui du fichier livré |
@@ -970,7 +970,7 @@ l'identique, tables cliniques comprises.
 
 | Outil | Rôle |
 |---|---|
-| `tests/` | 555 cas, vérifiés par mutation testing |
+| `tests/` | 560 cas, vérifiés par mutation testing |
 | `outils/verifier_depot.py` | intégrité des figures, cohérence du périmètre et des comptes annoncés, documentation à jour, syntaxe des scripts, reproductibilité des ressources générées |
 | `outils/cas_construit.py` | exercice d'un allèle absent de la cohorte |
 | `outils/fiche_traductions.py` | fiche de relecture des traductions, classée par usage, avec les entrées inemployées à part |

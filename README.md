@@ -158,7 +158,7 @@ déclare les cœurs et la mémoire mesurés. Les options complètes sont dans
 | Entrée | Contrainte |
 |---|---|
 | Alignement | CRAM ou BAM indexé, GRCh38, le même que celui du rendu diagnostique |
-| Variants | VCF GRCh38 compressé et indexé, avec `GT`, `GQ` et `AD` ; s'il porte plusieurs échantillons, `--echantillon` nomme la colonne lue |
+| Variants | VCF GRCh38 compressé et indexé, couvrant les régions visées, avec `GT`, `GQ` et `AD` ; s'il porte plusieurs échantillons, `--echantillon` nomme la colonne lue |
 | Référence | FASTA indexé, celle de l'alignement, obligatoire pour un CRAM |
 | Contigs | nommés `chr1` … `chrM` ou `1` … `MT`, dans l'un et l'autre fichier ; un autre assemblage est refusé sur la longueur de ses contigs |
 
@@ -187,7 +187,7 @@ génotypes, en amont.
 bin/            les treize scripts du pipeline
 ressources/     les ressources figées, lues à l'exécution (dont les traductions CPIC)
 outils/         les générateurs de ressources, les contrôles, les hooks
-tests/          555 cas, vérifiés par mutation testing
+tests/          560 cas, vérifiés par mutation testing
 doc/            mode d'emploi, flux de fichiers, dossier de validation, glossaire, figures
 env/            dépendances Python, digests des conteneurs, image PyPGx
 exemples/       un manifeste type, un fichier d'identité type, une recette Nextflow

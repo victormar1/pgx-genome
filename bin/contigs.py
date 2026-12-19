@@ -17,7 +17,7 @@ l'alignement, la longueur qu'il a en GRCh38 (GRCH38, plus bas).
 
   contigs.py alignement --entete E --requis BED --vises BED… [--fai FAI]
                         --sortie TABLE                 ecrit la table, dit les ecarts
-  contigs.py variants   --noms LISTE --vises BED… --sortie TABLE
+  contigs.py variants   --noms LISTE --entete E --requis BED --vises BED… --sortie TABLE
   contigs.py regions-cyrius --donnees DOSSIER          regions lues par Cyrius
   contigs.py bed    --table TABLE   regions du module  -> noms du fichier
   contigs.py vcf    --table TABLE   VCF du fichier     -> noms du module
@@ -30,6 +30,7 @@ passe inchange.
 """
 import argparse
 import os
+import re
 import sys
 
 # Longueur des contigs primaires de GRCh38, la meme dans toutes ses
@@ -152,6 +153,30 @@ def ecarts_alignement(entete, requis, vises, fai=None):
         elif fai is not None and n in fai and str(mesure) != str(fai[n]):
             ecarts.append("%s mesure %s dans l alignement et %s dans la reference"
                           % (c, mesure, fai[n]))
+    return table, ecarts
+
+
+def controler_variants(entete, index, requis, vises):
+    """L'index prouve la presence d'enregistrements, l'en-tete donne les longueurs.
+
+    Un index sans statistiques reste utilisable si l'en-tete nomme les
+    chromosomes requis. Le mitochondrial n'est pas requis par PharmCAT.
+    """
+    longueurs = {}
+    for ligne in entete:
+        if not ligne.startswith("##contig=<"):
+            continue
+        champs = dict(re.findall(r'(?:<|,)(ID|length)=([^,>]+)', ligne))
+        if "ID" in champs:
+            longueurs[champs["ID"]] = champs.get("length")
+    table, ecarts = table_variants(set(longueurs) | (index or set()), vises)
+    for c in vises:
+        nom = table.get(c)
+        if c in requis and (not nom or (index is not None and nom not in index)):
+            ecarts.append("%s absent ou sans enregistrement dans le VCF" % c)
+        n = longueurs.get(nom)
+        if n is not None and c in GRCH38 and n != str(GRCH38[c]):
+            ecarts.append("%s mesure %s dans le VCF et %s en GRCh38" % (c, n, GRCH38[c]))
     return table, ecarts
 
 
@@ -287,7 +312,9 @@ def main(argv=None):
     al.add_argument("--fai", default="")
     al.add_argument("--sortie", required=True)
     va = sp.add_parser("variants")
-    va.add_argument("--noms", required=True)
+    va.add_argument("--noms", default="")
+    va.add_argument("--entete", required=True)
+    va.add_argument("--requis", required=True)
     va.add_argument("--vises", nargs="+", required=True)
     va.add_argument("--sortie", required=True)
     cy = sp.add_parser("regions-cyrius")
@@ -309,10 +336,13 @@ def main(argv=None):
         sys.stdout.write("".join(e + " ; " for e in ecarts[:ECARTS_MAX]))
         return 0
     if a.commande == "variants":
-        with open(a.noms, encoding="utf-8") as fh:
-            presents = {l.strip() for l in fh if l.strip()}
+        index = None
+        if a.noms:
+            with open(a.noms, encoding="utf-8") as fh:
+                index = {l.strip() for l in fh if l.strip()}
         vises = contigs_bed(a.vises)
-        table, ecarts = table_variants(presents, vises)
+        with open(a.entete, encoding="utf-8") as fh:
+            table, ecarts = controler_variants(fh, index, set(contigs_bed([a.requis])), vises)
         ecrire_table(a.sortie, table, vises)
         sys.stdout.write("".join(e + " ; " for e in ecarts[:ECARTS_MAX]))
         return 0

@@ -142,6 +142,18 @@ class Alignement(unittest.TestCase):
 
 
 class Variants(unittest.TestCase):
+    def test_les_noms_nus_et_les_longueurs_du_vcf_sont_controles(self):
+        entete = ["##contig=<ID=1,length=249250621>", "##contig=<ID=22>"]
+        table, ecarts = contigs.controler_variants(entete, {"1", "22"}, {"chr1"}, VISES)
+        self.assertEqual(table["chr1"], "1")
+        self.assertEqual(len(ecarts), 1)
+        self.assertIn("249250621", ecarts[0])
+
+    def test_un_chromosome_declare_sans_enregistrement_est_signale(self):
+        h = ["##contig=<ID=1,length=248956422>"]
+        self.assertTrue(contigs.controler_variants(h, set(), {"chr1"}, VISES)[1])
+        self.assertFalse(contigs.controler_variants(h, None, {"chr1"}, VISES)[1])
+
     def test_un_contig_sans_variant_ni_declaration_reste_hors_table(self):
         table, ecarts = contigs.table_variants({"1", "22"}, VISES)
         self.assertEqual(ecarts, [])

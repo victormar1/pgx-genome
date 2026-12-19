@@ -117,6 +117,22 @@ class Execution(unittest.TestCase):
         d = os.path.join(self.sortie, "sortie")
         return sorted(os.listdir(d)) if os.path.isdir(d) else []
 
+    def test_une_longueur_vcf_incompatible_est_refusee(self):
+        vcf = os.path.join(self.d, "autre.vcf.gz")
+        with gzip.open(VCF, "rt") as src, gzip.open(vcf, "wt") as dst:
+            dst.write(src.read().replace("chr1,length=248956422", "chr1,length=249250621"))
+        self.refus_a_l_entree("249250621", vcf=vcf)
+
+    def test_un_chromosome_absent_du_vcf_est_refuse(self):
+        vcf = os.path.join(self.d, "absent.vcf.gz")
+        for retirer_entete in (True, False):
+            with gzip.open(VCF, "rt") as src, gzip.open(vcf, "wt") as dst:
+                for l in src:
+                    if l.startswith("chr7\t") or (retirer_entete and l.startswith("##contig=<ID=chr7,")):
+                        continue
+                    dst.write(l)
+            self.refus_a_l_entree("chr7", vcf=vcf)
+
     # ------------------------------------------------------------ chaine entiere
     def test_une_execution_complete_rend_ses_livrables(self):
         r = self.lancer()

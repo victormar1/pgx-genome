@@ -144,9 +144,22 @@ jugés chacun pour soi : l'un peut être préfixé et l'autre non.
 
 Le nom ne dit pas l'assemblage : GRCh37 se distribue lui aussi en `chr1` comme
 en `1`. Chaque contig visé doit donc avoir, dans l'alignement, la longueur qu'il
-a en GRCh38. Les sorties gardent le nommage
+a en GRCh38. La même vérification porte sur les longueurs déclarées par le
+VCF. Les sorties gardent le nommage
 `chr1`, quel que soit celui des entrées, et `provenance.json` dit ce qui a été
 renommé (§ 4).
+
+**Périmètre du VCF.** Chaque chromosome visé par `pharmcat_positions.bed`
+doit figurer dans l'en-tête ou l'index. Si les statistiques de l'index sont
+lisibles, le chromosome doit aussi porter au moins un enregistrement. En
+l'absence de statistiques, les déclarations de l'en-tête font foi. Le
+mitochondrial reste facultatif.
+
+La présence du chromosome ne prouve pas que chaque site a été interrogé.
+Pour un VCF de variants seuls, vérifier auprès de la plateforme que l'appel
+couvre les régions visées. À un site sans ligne, le module présume la
+référence si la profondeur de l'alignement suffit. Une ligne individuelle
+avec des mesures mais sans `GT` est classée « non appelée ».
 
 Un fichier de variants à plusieurs échantillons se lit pour un individu à la
 fois : `--echantillon` nomme sa colonne, et rien n'est lu des autres. Un fichier
@@ -180,6 +193,8 @@ Le module **refuse** à l'entrée, sans lancer aucun étage :
 - un alignement tronqué, c'est-à-dire dont le marqueur de fin manque ;
 - un alignement dont un contig visé est absent, ou n'a pas la longueur qu'il a
   en GRCh38, ou celle que lui donne la référence fournie ;
+- un VCF auquel manque un chromosome requis, ou qui déclare une longueur
+  incompatible avec GRCh38 pour un contig visé.
 - un alignement ou un fichier de variants qui nomme un même contig de deux
   façons, `MT` et `M` ;
 - un alignement sur lequel l'accès à une région ciblée échoue, faute d'index
@@ -191,7 +206,7 @@ séquences, et le module rendrait des génotypes lus aux mauvaises coordonnées.
 longueur des contigs est le seul indice qu'un BAM porte de son assemblage,
 puisqu'il se lit sans référence.
 
-**Un refus arrête tout.** Aucun étage ne démarre, le dossier de travail est vidé
+**Un refus à la recevabilité arrête le génome.** Aucun étage suivant ne démarre, le dossier de travail est vidé
 de ses intermédiaires, et la seule sortie est `provenance.json`, qui porte le
 motif. La purge n'est pas une précaution de confort : avec `--reprise`, la tranche
 d'une exécution antérieure serait retrouvée par l'étage 2a, qui se déclarerait
