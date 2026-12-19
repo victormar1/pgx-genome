@@ -27,7 +27,7 @@ dans `doc/GLOSSAIRE.md`.
 | `python3` 3.8 ou plus, avec `reportlab` | contrôle qualité, trace, compte rendu |
 | GNU `coreutils` et `findutils` | `find -print0`, `sort -z`, `xargs -0` et `sha256sum` pour la signature |
 | dépôt Cyrius, commit `7c060db`, avec ses dépendances Python | l'étage CYP2D6 |
-| ressource de données PyPGx 0.27.0 (`PYPGX_BUNDLE`) | le typage PyPGx, s'il est activé |
+| ressource de données PyPGx 0.25.0 (`PYPGX_BUNDLE`, commit `746861c`) | le typage PyPGx, s'il est activé |
 
 La **référence GRCh38** indexée qui a servi à l'alignement ne se télécharge pas :
 c'est celle de la plateforme, et elle doit être la même. Le reste s'installe.
@@ -42,7 +42,7 @@ git clone https://github.com/Illumina/Cyrius.git /opt/Cyrius
 git -C /opt/Cyrius checkout 7c060db
 pip install -r /opt/Cyrius/requirements.txt
 
-git clone --branch 0.27.0 https://github.com/sbslee/pypgx-bundle.git /opt/pypgx-bundle
+git clone --branch 0.25.0 https://github.com/sbslee/pypgx-bundle.git /opt/pypgx-bundle
 ```
 
 Les variables à exporter, une fois pour toutes :
@@ -583,9 +583,9 @@ d'installation, pas une limite de la donnée.
 Le typeur tourne dans une image construite sur place (`env/pypgx.Dockerfile`),
 lancée par le moteur de conteneurs comme les trois autres : ses auteurs ne le
 distribuent pas en conteneur, et une installation Python à maintenir sur chaque
-nœud n'est pas acceptable sur une plateforme. Sa ressource de données
-(`PYPGX_BUNDLE`, plusieurs gigaoctets, même version que le typeur) reste montée et
-n'est pas copiée dans l'image.
+nœud n'est pas acceptable sur une plateforme. La ressource de données `PYPGX_BUNDLE`
+est montée séparément. Le banc utilise le typeur 0.27.0 avec les données
+0.25.0. Ces deux versions sont indépendantes.
 
 **5. Outside calls.** Met les résultats précédents au format attendu par
 l'interpréteur. Pour CYP2D6, l'interpréteur cherche le nom entier de chaque
