@@ -128,9 +128,11 @@ a_faire() { [ "$DECOUPE" = 0 ] || [[ ",$ETAGES," == *",$1,"* ]]; }
 
 [ -n "$CRAM" ] && [ -n "$VCF" ] && [ -n "$SORTIE" ] || {
   echo "usage : pgx_genome.sh --cram X.cram --vcf X.vcf.gz --sortie DOSSIER" >&2; exit 2; }
-[ -s "$CRAM" ] || { echo "alignement introuvable : $CRAM" >&2; exit 2; }
-[ -s "$VCF" ]  || { echo "fichier de variants introuvable : $VCF" >&2; exit 2; }
 [ -n "$ECH" ] || ECH="$(basename "$CRAM" | sed 's/\.\(cram\|bam\)$//')"
+python3 "$RACINE/bin/lot.py" entree "$ECH" "$CRAM" "$VCF" || exit 2
+for dossier in "$SORTIE" "$SORTIE/travail" "$SORTIE/sortie"; do
+  [ ! -L "$dossier" ] || { echo "lien symbolique refuse : $dossier" >&2; exit 2; }
+done
 # Un seuil non numerique serait lu zero par awk : la porte tomberait sans bruit.
 case "$COUV_MIN" in
   ''|*[!0-9]*) echo "couverture minimale invalide : $COUV_MIN" >&2; exit 2;;

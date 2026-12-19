@@ -82,28 +82,31 @@ params.identites = null                       // dossier de fichiers d'identite
 // lot peut porter une ligne fautive sans que les autres en patissent. La marque
 // d'une execution precedente est retiree avant la recevabilite, qui la reposera
 // s'il y a lieu : perimee, elle ferait ignorer une configuration invalide.
-def etage(String noms, String e, al, va, fils, String extra = '') {
+def citer(v) { v.toString().replace("'", "'\"'\"'") }
+
+def etage(String noms, String e, al, va, fils, String tentative, String extra = '') {
     def env = [PGX_IMG_BCFTOOLS: params.img_bcftools, PGX_IMG_PHARMCAT: params.img_pharmcat,
                PGX_IMG_OPTITYPE: params.img_optitype, PGX_IMG_PYPGX: params.img_pypgx,
                PYPGX_BUNDLE: params.bundle, PGX_PYPGX: params.pypgx, PGX_CYRIUS: params.cyrius]
         .findAll { _k, v -> v }
-        .collect { k, v -> "export ${k}='${v}'" }
+        .collect { k, v -> "export ${k}='${citer(v)}'" }
         .join('\n    ')
     """
-    export PGX_MOTEUR='${params.moteur}'
-    export PGX_FASTA='${params.fasta}'
+    export PGX_MOTEUR='${citer(params.moteur)}'
+    export PGX_FASTA='${citer(params.fasta)}'
+    export PGX_TENTATIVE='${tentative}'
     export PGX_FILS='${fils}'
     ${env}
 
-    ${noms.startsWith('recevabilite') ? "rm -f '${params.sortie}/${e}/travail/arret.txt'" : ''}
+    ${noms.startsWith('recevabilite') ? "rm -f '${citer(params.sortie)}/${e}/travail/arret.txt'" : ''}
     rc=0
-    bash '${params.racine}/bin/pgx_genome.sh' \\
-      --cram '${al}' --vcf '${va}' --fasta '${params.fasta}' \\
-      --sortie '${params.sortie}/${e}' --echantillon '${e}' \\
+    bash '${citer(params.racine)}/bin/pgx_genome.sh' \\
+      --cram '${citer(al)}' --vcf '${citer(va)}' --fasta '${citer(params.fasta)}' \\
+      --sortie '${citer(params.sortie)}/${e}' --echantillon '${e}' \\
       --etage '${noms}' ${extra} || rc=\$?
     [ "\$rc" -eq 1 ] && rc=0
-    if [ "\$rc" -eq 2 ] && [ ! -s '${params.sortie}/${e}/travail/arret.txt' ] \\
-       && [ -s '${al}' ] && [ -s '${va}' ]; then rc=64; fi
+    if [ "\$rc" -eq 2 ] && [ ! -s '${citer(params.sortie)}/${e}/travail/arret.txt' ] \\
+       && [ -s '${citer(al)}' ] && [ -s '${citer(va)}' ]; then rc=64; fi
     exit "\$rc"
     """
 }
@@ -128,9 +131,9 @@ process OUVRIR {
     memory '2 GB'
     errorStrategy { strategie(task.exitStatus) }
     maxRetries 3
-    input:  tuple val(e), val(al), val(va), val(empreinte)
-    output: tuple val(e), val(al), val(va), val(empreinte)
-    script: etage('recevabilite,filtre,tranche', e, al, va, task.cpus)
+    input:  tuple val(e), val(al), val(va), val(tentative)
+    output: tuple val(e), val(al), val(va), val(tentative)
+    script: etage('recevabilite,filtre,tranche', e, al, va, task.cpus, tentative)
 }
 
 // Un seul fil : 1,0 coeur en moyenne. Memoire : 0,1 Go en pointe.
@@ -140,9 +143,9 @@ process CONTROLER {
     memory '1 GB'
     errorStrategy { strategie(task.exitStatus) }
     maxRetries 3
-    input:  tuple val(e), val(al), val(va), val(empreinte)
-    output: tuple val(e), val(al), val(va), val(empreinte)
-    script: etage('qc', e, al, va, task.cpus)
+    input:  tuple val(e), val(al), val(va), val(tentative)
+    output: tuple val(e), val(al), val(va), val(tentative)
+    script: etage('qc', e, al, va, task.cpus, tentative)
 }
 
 // Les trois etages independants.
@@ -154,9 +157,9 @@ process CYP2D6 {
     memory '1 GB'
     errorStrategy { strategie(task.exitStatus) }
     maxRetries 3
-    input:  tuple val(e), val(al), val(va), val(empreinte)
+    input:  tuple val(e), val(al), val(va), val(tentative)
     output: tuple val(e), val('cyp2d6')
-    script: etage('cyp2d6', e, al, va, task.cpus)
+    script: etage('cyp2d6', e, al, va, task.cpus, tentative)
 }
 
 // HLA : 1,1 coeur en moyenne, 4,4 en pointe au placement des lectures, sur
@@ -168,9 +171,9 @@ process HLA {
     memory '3 GB'
     errorStrategy { strategie(task.exitStatus) }
     maxRetries 3
-    input:  tuple val(e), val(al), val(va), val(empreinte)
+    input:  tuple val(e), val(al), val(va), val(tentative)
     output: tuple val(e), val('hla')
-    script: etage('hla', e, al, va, task.cpus)
+    script: etage('hla', e, al, va, task.cpus, tentative)
 }
 
 // Typage PyPGx : 3,7 coeurs en moyenne, 10,9 en pointe ; il ne prend
@@ -182,9 +185,9 @@ process COMPLEMENT {
     memory '3 GB'
     errorStrategy { strategie(task.exitStatus) }
     maxRetries 3
-    input:  tuple val(e), val(al), val(va), val(empreinte)
+    input:  tuple val(e), val(al), val(va), val(tentative)
     output: tuple val(e), val('pypgx')
-    script: etage('pypgx', e, al, va, task.cpus)
+    script: etage('pypgx', e, al, va, task.cpus, tentative)
 }
 
 // Appels, interpretation, compte rendu et trace : 2,0 coeurs en moyenne.
@@ -197,40 +200,28 @@ process INTERPRETER {
     memory '2 GB'
     errorStrategy { strategie(task.exitStatus) }
     maxRetries 3
-    input:  tuple val(e), val(al), val(va), val(empreinte)
+    input:  tuple val(e), val(al), val(va), val(tentative)
     output: val(e)
     script:
-    def ident = params.identites ? "--identite ${params.identites}/${e}.json" : ''
-    etage('appels,pharmcat,rendu,provenance', e, al, va, task.cpus, ident)
+    def ident = params.identites ? "--identite '${citer(params.identites)}/${e}.json'" : ''
+    etage('appels,pharmcat,rendu,provenance', e, al, va, task.cpus, tentative, ident)
 }
 
+// Le bilan est ecrit avant de signaler un lot incomplet a Nextflow.
+// Les donnees du manifeste ne sont jamais interpretees par le shell.
 process BILAN {
-    publishDir "${params.sortie}", mode: 'copy'
-    // Le bilan lit les traces dans le dossier partage, que ses entrees ne
-    // decrivent pas : repris du cache, il redirait l'execution precedente.
     cache false
     input:
-    val(echantillons)
-    val(attente)
-    output:
-    path 'bilan.tsv'
-    // La trace se lit dans le dossier partage : un genome refuse en amont n'a
-    // pas traverse l'interpretation, mais il a sa trace, et elle figure ici.
+    val(entrees)
+    val(termines)
+    val(tentative)
     script:
+    def donnees = groovy.json.JsonOutput.toJson([entrees, termines, tentative])
     """
-    printf 'echantillon\\treussite_complete\\tetages_en_echec\\n' > bilan.tsv
-    for e in ${echantillons.join(' ')}; do
-      f='${params.sortie}'/"\$e"/sortie/provenance.json
-      if [ ! -s "\$f" ]; then printf '%s\\tabsente\\t\\n' "\$e" >> bilan.tsv; continue; fi
-      python3 -c "
-import json, sys
-d = json.load(open(sys.argv[1], encoding='utf-8'))
-print('%s\\t%s\\t%s' % (d.get('echantillon', '?'),
-                        d.get('reussite_complete'),
-                        ','.join(d.get('etages_en_echec') or [])))
-" "\$f" >> bilan.tsv
-    done
-    """
+    python3 '${citer(params.racine)}/bin/lot.py' bilan-nextflow '${citer(params.sortie)}' <<'FIN_JSON'
+    ${donnees}
+    FIN_JSON
+    """.stripIndent()
 }
 
 workflow {
@@ -238,24 +229,20 @@ workflow {
     if (!params.sortie)    { exit 1, 'il manque --sortie : un chemin partage par les noeuds' }
     if (!params.fasta)     { exit 1, 'il manque --fasta : un CRAM ne se decode pas sans sa reference' }
 
-    // Chemins absolus : le module les lit lui-meme. Leurs index doivent les
-    // accompagner, faute de quoi l'etage de recevabilite refuse le genome.
-    //
-    // Un chemin n'est qu'une chaine pour le cache de Nextflow : un alignement
-    // remplace au meme chemin serait repris de l'execution precedente sous
-    // -resume, sans que le module soit meme appele. La taille et la date des
-    // deux entrees accompagnent donc le genome, avec la version du module : un
-    // fichier change ou un module mis a jour relance toute la chaine.
-    def version = file("${params.racine}/VERSION").text.trim()
-    genomes = Channel
-        .fromPath(params.manifeste)
-        .splitCsv(sep: '\t')
-        .map { ligne ->
-            def (al, va) = [file(ligne[1]), file(ligne[2])]
-            tuple(ligne[0], al.toAbsolutePath().toString(), va.toAbsolutePath().toString(),
-                  ([al, va].collect { it.exists() ? "${it.size()}-${it.lastModified()}" : 'absent' }
-                   + version).join('/'))
-        }
+    // Meme validation que pgx_lot.sh, dans le repertoire de lancement.
+    def lecture = new ProcessBuilder('python3', "${params.racine}/bin/lot.py".toString(),
+        'nextflow', file(params.manifeste).toString(), params.sortie.toString())
+        .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    def texte = lecture.inputStream.text
+    if (lecture.waitFor() != 0) { exit 2, 'manifeste illisible' }
+    def entrees = new groovy.json.JsonSlurper().parseText(texte)
+
+    // Les fichiers du dossier partage ne sont pas des sorties Nextflow.
+    // Une tentative propre a ce lancement empeche -resume de sauter leur
+    // verification ou de reprendre un rendu personnalise devenu perime.
+    def tentative = java.util.UUID.randomUUID().toString()
+    genomes = Channel.fromList(entrees.findAll { !it.motif })
+        .map { t -> tuple(t.echantillon, t.cram, t.vcf, tentative) }
 
     controles = CONTROLER(OUVRIR(genomes))
 
@@ -269,6 +256,6 @@ workflow {
     // Le bilan attend la fin de l'interpretation, et porte sur tous les genomes
     // du manifeste, refuses compris. La valeur fictive evite qu'un lot ou tout
     // est refuse ne laisse le bilan attendre indefiniment.
-    attente = INTERPRETER.out.mix(Channel.of('-')).collect()
-    BILAN(genomes.map { it[0] }.collect(), attente)
+    attente = INTERPRETER.out.mix(Channel.of('')).collect()
+    BILAN(entrees, attente, tentative)
 }

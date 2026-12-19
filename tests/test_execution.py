@@ -134,6 +134,29 @@ class Execution(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("HG00699.report.json", self.livrables())
 
+    def test_un_lien_de_sortie_ne_permet_pas_de_purger_un_autre_dossier(self):
+        ailleurs = os.path.join(self.d, "ailleurs")
+        os.makedirs(ailleurs)
+        os.makedirs(self.sortie, exist_ok=True)
+        os.symlink(ailleurs, os.path.join(self.sortie, "travail"))
+        self.assertEqual(self.lancer().returncode, 2)
+        self.assertTrue(os.path.islink(os.path.join(self.sortie, "travail")))
+
+    def test_un_dossier_parent_ne_peut_pas_servir_d_identifiant(self):
+        r = self.lancer("--echantillon", "..")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("identifiant inutilisable", r.stderr)
+
+    def test_les_entrees_sont_verifiees_avant_de_purger_le_dossier(self):
+        for opts in (dict(cram=self.d), dict(vcf=self.d)):
+            r = self.lancer(**opts)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("introuvable", r.stderr)
+        r = self.lancer("--echantillon", "lot.log")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("identifiant inutilisable", r.stderr)
+        self.assertFalse(os.path.exists(self.sortie))
+
     def test_la_reprise_ne_conserve_pas_une_autre_identite(self):
         ident = os.path.join(self.d, "identite.json")
         with open(ident, "w", encoding="utf-8") as fh:
@@ -206,6 +229,50 @@ class Execution(unittest.TestCase):
                         continue
                     dst.write(l)
             self.refus_a_l_entree("chr7", vcf=vcf)
+
+    def test_le_lot_ne_reprend_pas_la_trace_d_un_lancement_refuse(self):
+        self.assertEqual(self.lot(self.cram).returncode, 0)
+        with open(self.cram, "wb"):
+            pass
+        r = self.lot(self.cram)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("reussite complete : 0", r.stdout)
+        with open(os.path.join(self.d, "lot", "tableau_de_bord.tsv")) as fh:
+            lignes = fh.read().splitlines()
+        self.assertEqual(len(lignes), 2)
+        self.assertIn("HG00699\tFalse", lignes[1])
+
+    def test_une_panne_ne_reprend_pas_le_succes_du_lot_precedent(self):
+        self.assertEqual(self.lot(self.cram).returncode, 0)
+        self.env["PGX_MOTEUR"] = "inconnu"
+        r = self.lot(self.cram)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        d = os.path.join(self.d, "lot")
+        with open(os.path.join(d, "tableau_de_bord.tsv")) as fh:
+            avant = fh.read()
+        self.assertIn("HG00699\tFalse", avant)
+        self.assertIn("trace absente ou etrangere", avant)
+        r = subprocess.run(["python3", os.path.join(RACINE, "bin", "lot.py"), "tableau", d],
+                           env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        with open(os.path.join(d, "tableau_de_bord.tsv")) as fh:
+            self.assertEqual(fh.read(), avant)
+
+    def test_un_lot_en_echec_remonte_le_code_et_tous_les_refus(self):
+        man = os.path.join(self.d, "m.tsv")
+        with open(man, "w") as fh:
+            fh.write("HG00699\t%s\t%s\n" % (self.cram, VCF))
+            fh.write("INVALIDE\tabsent\t%s\n" % VCF)
+            fh.write("HG00699\t%s\t%s\n" % (self.cram, VCF))
+        r = subprocess.run(["bash", LOT, "--manifeste", man, "--sortie", self.sortie],
+                           env=dict(self.env, FAUX_PANNE="quickcheck"), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        with open(os.path.join(self.sortie, "tableau_de_bord.tsv")) as fh:
+            lignes = fh.read().splitlines()
+        self.assertEqual(len(lignes), 4)
+        self.assertEqual([l.split("\t")[0] for l in lignes[1:]], ["HG00699", "INVALIDE", "HG00699"])
+        self.assertIn("alignement introuvable", lignes[2])
+        self.assertIn("en double", lignes[3])
 
     # ------------------------------------------------------------ chaine entiere
     def test_une_execution_complete_rend_ses_livrables(self):

@@ -153,6 +153,11 @@ le débit tient au nombre de génomes menés de front.
 déclare les cœurs et la mémoire mesurés. Les options complètes sont dans
 `doc/MODE_EMPLOI.md`, § 3.
 
+Un lot conserve une ligne par demande dans `tableau_de_bord.tsv`, refus et
+doublons compris. Le code `0` exige que toutes les demandes aient abouti.
+Pour chaque dossier repris, le module vérifie notamment les empreintes des
+cinq fichiers livrés. Une identité ou un contexte impose un nouveau rendu.
+
 ## Entrées et codes de retour
 
 | Entrée | Contrainte |
@@ -187,7 +192,7 @@ génotypes, en amont.
 bin/            les treize scripts du pipeline
 ressources/     les ressources figées, lues à l'exécution (dont les traductions CPIC)
 outils/         les générateurs de ressources, les contrôles, les hooks
-tests/          575 cas, vérifiés par mutation testing
+tests/          586 cas, vérifiés par mutation testing
 doc/            mode d'emploi, flux de fichiers, dossier de validation, glossaire, figures
 env/            dépendances Python, digests des conteneurs, image PyPGx
 exemples/       un manifeste type, un fichier d'identité type, une recette Nextflow

@@ -297,16 +297,30 @@ l'interpréteur et les tables sont les mêmes avec ou sans lui
 bin/pgx_lot.sh --manifeste liste.tsv --sortie /chemin/resultats --parallele 6
 ```
 
-Le manifeste porte trois colonnes séparées par des tabulations : identifiant,
-chemin de l'alignement, chemin du fichier de variants. Le même fichier de
-variants peut servir à plusieurs lignes : l'identifiant nomme alors la colonne
-lue. Un échantillon déjà complet
-est sauté, si sa trace porte la signature de ces mêmes entrées, options et
-version ; sinon il est retraité. `bin/lot.py` vérifie le manifeste et écrit `tableau_de_bord.tsv` : une ligne par échantillon,
-l'état et la durée de chaque étage. Le parallélisme vaut 4 par défaut et est
-mesuré jusqu'à six : compter un génome pour quatre cœurs (§ 9).
-Le lanceur ne transmet pas d'identité : ses comptes rendus portent la mention
-prototype.
+Chaque ligne contient l'identifiant, le chemin de l'alignement et celui du
+VCF, séparés par des tabulations. Les lignes vides et les commentaires
+commençant par `#` sont ignorés. Sur un VCF partagé, l'identifiant désigne
+la colonne à lire. Les deux fichiers doivent être ordinaires et non vides.
+
+L'identifiant compte de 1 à 64 lettres ASCII, chiffres, points, tirets ou
+traits de soulignement. Les noms terminés par un point, réservés au lot ou
+désignant un lien symbolique sont refusés. Deux identifiants qui ne diffèrent
+que par la casse comptent comme un doublon. La première ligne recevable
+réserve le nom. Le lanceur traite les autres lignes valides en parallèle
+(4 par défaut). Il ne transmet pas d'identité au rendu.
+
+**Lire le bilan.** `tableau_de_bord.tsv` garde l'ordre du manifeste, y compris
+les refus et les doublons. Aux états et durées des étages s'ajoutent le
+numéro de `ligne`, le `code` du processus s'il a été lancé et le `motif` de
+l'échec. Les lignes recevables et refusées restent aussi disponibles dans
+`manifeste_verifie.tsv` et `manifeste_refuse.txt`.
+
+Le code du lot vaut `0` si chaque demande a abouti, `1` si le lot est vide ou
+incomplet, `2` en cas d'erreur d'usage et `3` si un lot tient déjà le dossier.
+`bin/lot.py tableau DOSSIER` reconstruit le bilan à partir de `tentatives.json`.
+Une trace antérieure ne vaut que pour un calcul explicitement sauté après
+vérification par `--si-incomplet`. Un fichier encore présent après un refus
+ne constitue jamais le résultat de la demande refusée.
 
 ### 3.3 Un étage à la fois
 
@@ -347,8 +361,10 @@ qui déclare pour chacun les cœurs et la mémoire mesurés (§ 9). Elle reçoit
 moteur, les images et PyPGx en paramètres (`--moteur`,
 `--img_*`, `--bundle`) ; son en-tête donne l'appel. Un génome refusé ou une ligne
 fautive du manifeste n'arrêtent que ce génome ; une configuration invalide arrête
-le lot. Sous `-resume`, une entrée remplacée ou un module mis à jour relancent la
-chaîne du génome.
+le lot. Les fichiers résident dans le dossier partagé. Sous `-resume`, la
+recette rejoue les étages pour vérifier les entrées et renouveler le rendu.
+Elle écrit `bilan.tsv` avec une ligne par demande avant de signaler un lot
+incomplet par un code non nul.
 
 ## 4. Ce qu'il rend, et ce qu'il faut surveiller
 
@@ -402,14 +418,16 @@ rien conclu. Ce n'est pas une défaillance du module, le gène concerné est ren
 non analysé, et `etages_sans_resultat` les nomme. Confondre les deux ferait passer
 pour une panne ce qui est une limite de l'outil sur ce génome, et inversement.
 
-**Codes de retour.** Ce qu'un ordonnanceur doit savoir pour décider, sans lire le
-journal.
+**Codes de retour d'un génome.** Un refus avant l'ouverture du dossier
+(fichier absent ou configuration invalide) peut laisser sur disque des
+fichiers d'une exécution précédente. Toujours lire le code de la commande
+qui vient de se terminer avant d'utiliser le compte rendu.
 
 | Code | Signification | Conduite |
 |---|---|---|
 | `0` | les neuf étages requis ont abouti | le compte rendu est exploitable |
 | `1` | au moins un étage en échec ; les sorties produites existent | à instruire, gène par gène, par `provenance.json` |
-| `2` | génome refusé — à l'entrée, ou après le contrôle qualité pour couverture insuffisante ou mélange —, ou configuration invalide : option inconnue, moteur ou image absents, ressource du typeur absente ; **aucun compte rendu** | le motif est sur la sortie d'erreur, dans le journal et la trace ; relancer à l'identique ne sert à rien |
+| `2` | génome refusé — à l'entrée, ou après le contrôle qualité pour couverture insuffisante ou mélange —, ou configuration invalide : option inconnue, moteur ou image absents, ressource du typeur absente ; **aucun compte rendu** | lire la sortie d'erreur et, si la recevabilité a commencé, la trace de cette exécution |
 | `3` | une autre exécution travaille dans le même dossier de sortie | réessayer plus tard, ou choisir un autre dossier |
 
 Le verrou qui produit le code `3` est pris par `mkdir`, qui est atomique, et porte

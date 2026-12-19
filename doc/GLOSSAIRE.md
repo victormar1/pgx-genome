@@ -42,6 +42,7 @@ du domaine.
 | Contrôle positif synthétique | VCF construit pour porter un allèle absent du benchmark (`outils/cas_construit.py`) ; il vérifie la chaîne logicielle, pas la détection | synthetic positive control |
 | Couple gène × génome | unité de comparaison entre deux exécutions : diplotype, phénotype et recommandations d'un gène pour un génome | gene–sample pair |
 | Lot | génomes traités ensemble par `bin/pgx_lot.sh` | batch |
+| Tentative | lancement associé à une demande du manifeste, identifié dans la trace pour le distinguer d'une ancienne exécution | run attempt |
 
 ## Développement
 

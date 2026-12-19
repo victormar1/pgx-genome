@@ -57,6 +57,32 @@ class Manifeste(unittest.TestCase):
             self.assertEqual(ok, [], ech)
             self.assertIn("identifiant inutilisable", refus[0], ech)
 
+    def test_les_noms_reserves_et_les_dossiers_sont_refuses(self):
+        for nom in (".", "..", "lot.log", "tableau_de_bord.tsv", "manifeste_verifie.tsv"):
+            self.assertFalse(self.verifier(self.ligne(nom))[0], nom)
+        self.assertFalse(self.verifier(self.ligne("A", vcf=self.d))[0])
+
+    def test_un_journal_de_lot_ne_suit_pas_un_lien(self):
+        from pathlib import Path
+        d = Path(self.d)
+        self.verifier(self.ligne("A"))
+        os.symlink(self.cram, d / "lot.log")
+        self.assertEqual(lot.lancer(d / "manifeste.tsv", d, 1, ""), 2)
+        self.assertEqual(Path(self.cram).read_text(), "x")
+        os.symlink(self.cram, d / "A.lancement.tmp")
+        t = dict(echantillon="A", cram=self.cram, vcf=self.vcf, tentative="x")
+        self.assertIn("lien symbolique refuse", lot.traiter(d, t, ""))
+        self.assertEqual(Path(self.cram).read_text(), "x")
+
+    def test_deux_noms_ne_partagent_pas_un_dossier(self):
+        ok, refus = self.verifier(self.ligne("Ech"), self.ligne("ECH"))
+        self.assertEqual([x[0] for x in ok], ["Ech"])
+        self.assertIn("en double", refus[0])
+        os.symlink(self.d, os.path.join(self.d, "alias"))
+        self.verifier(self.ligne("alias"))
+        t = next(lot.manifeste(os.path.join(self.d, "manifeste.tsv"), self.d))
+        self.assertIn("identifiant inutilisable", t["motif"])
+
     def test_un_identifiant_en_double_ne_passe_qu_une_fois(self):
         # Deux lignes sous le meme nom ecriraient dans le meme dossier.
         ok, refus = self.verifier(self.ligne("ECH"), self.ligne("ECH"))
@@ -142,6 +168,34 @@ class TableauDeBord(unittest.TestCase):
             self.assertIn(e, entete)
             self.assertIn(e + "_s", entete)
         self.assertEqual(ligne[entete.index("qc_s")], "3")
+
+    def test_seule_la_tentative_courante_peut_reussir(self):
+        self.lot(A=self.tous())
+        with open(os.path.join(self.d, "A", "sortie", "provenance.json"), "r+") as fh:
+            trace = json.load(fh)
+            fh.seek(0)
+            json.dump(dict(trace, echantillon="A", tentative="avant"), fh)
+        t = dict(echantillon="A", tentative="apres", code=0)
+        ligne = lot.ligne_bilan(self.d, t)
+        self.assertFalse(ligne["reussite_complete"])
+        self.assertEqual(ligne["hla"], "AUCUNE SORTIE")
+        ligne = lot.ligne_bilan(self.d, dict(t, tentative="avant", code=2))
+        self.assertFalse(ligne["reussite_complete"])
+        self.assertIn("genome refuse", ligne["motif"])
+        ligne = lot.ligne_bilan(self.d, dict(t, tentative="avant"))
+        self.assertFalse(ligne["reussite_complete"])
+        self.assertIn("incomplet", ligne["motif"])
+
+    def test_le_bilan_nextflow_garde_les_refus_et_signale_l_echec(self):
+        from pathlib import Path
+        self.lot(A=self.tous())
+        entrees = [dict(echantillon="A", ligne=2, motif=""),
+                   dict(echantillon="A", ligne=4, motif="en double")]
+        self.assertEqual(lot.bilan_nextflow(Path(self.d), entrees, [], "nouvelle"), 1)
+        lignes = (Path(self.d) / "bilan.tsv").read_text().splitlines()
+        self.assertEqual(len(lignes), 3)
+        self.assertIn("A\tFalse\t\t2\t", lignes[1])
+        self.assertIn("A\tFalse\t\t4\ten double", lignes[2])
 
     def test_la_liste_des_etages_est_celle_de_la_trace(self):
         import provenance

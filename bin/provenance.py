@@ -296,6 +296,7 @@ def main():
 
     d = {
         "echantillon": a.echantillon,
+        "tentative": os.environ.get("PGX_TENTATIVE", ""),
         # Ce qui permet de dire, plus tard, que ce resultat est bien celui de
         # ces entrees : pgx_genome.sh --si-incomplet la compare a la sienne.
         "signature": a.signature,
