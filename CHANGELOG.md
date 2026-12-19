@@ -34,9 +34,10 @@ connaît pas.
 **Validation.** Le benchmark est rejoué de bout en bout, la validation
 orthogonale depuis ses intermédiaires : sur 454 exécutions, 13 changent
 d'écriture, 12 gagnent le phénotype que donne la somme de leurs copies, et
-aucun autre gène ne change (`doc/VALIDATION.md`, § 3.14). Deux génomes perdent
-au compte rendu la consigne de l'amitriptyline, que le CPIC classe optionnelle
-une fois CYP2D6 connu. Les haplotypes sans nom dans la table restent
+aucun autre gène ne change (`doc/VALIDATION.md`, § 3.14). Pour deux génomes,
+le niveau de recommandation de l'amitriptyline passe de modéré à optionnel
+dans le JSON de PharmCAT. Ce médicament ne figurait déjà pas dans le compte
+rendu français. Les haplotypes sans nom dans la table restent
 indéterminés (§ 4.10). Deux porteurs de B\*15:11 hors cohorte sont ajoutés :
 l'allèle est retrouvé chez les trois porteurs typés (§ 3.1).
 

@@ -783,12 +783,12 @@ touche pas. Deux comptes rendus régénérés, lus page à page : la consigne
 attendue paraît — codéine et tramadol à éviter pour le métaboliseur lent — et
 le diplotype s'affiche sous l'écriture transmise.
 
-**Une consigne peut quitter le document.** Douze génomes gagnent les consignes
-de CYP2D6. Deux d'entre eux, métaboliseurs lents de CYP2C19, perdent celle de
-l'amitriptyline : tant que CYP2D6 était indéterminé, le CPIC la donnait sur
-CYP2C19 seul, de force modérée ; les deux gènes connus, il la donne sur leur
-combinaison, de force optionnelle, que le compte rendu ne restitue pas. La
-consigne reste dans le rapport de l'interpréteur.
+**Rectificatif après relecture des comptes rendus.** Sur les 454 exécutions,
+12 retrouvent un phénotype CYP2D6. À règles de rendu identiques, un seul bloc
+de médicaments change, avec l'apparition de la codéine et du tramadol.
+Pour deux témoins, le niveau de recommandation de l'amitriptyline passe de
+`Moderate` à `Optional` dans le JSON de PharmCAT. Aucun des 454 blocs de
+médicaments ne mentionne l'amitriptyline, avant ou après la correction.
 
 **Non couvert.** Aucun génome des deux lots ne porte trois copies ou plus d'un
 même allèle : l'écriture `x≥3` n'est éprouvée que sur un détail de Cyrius
