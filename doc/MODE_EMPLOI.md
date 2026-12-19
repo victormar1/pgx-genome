@@ -25,7 +25,7 @@ dans `doc/GLOSSAIRE.md`.
 | `docker`, ou `apptainer` / `singularity` par `PGX_MOTEUR` | les quatre conteneurs |
 | `samtools` 1.13 ou plus | tranche, profondeur, extraction du complexe majeur |
 | `python3` 3.8 ou plus, avec `reportlab` | contrôle qualité, trace, compte rendu |
-| GNU `coreutils` et `findutils` | `stat -c`, `xargs -d` dans le traitement de lot |
+| GNU `coreutils` et `findutils` | `find -print0`, `sort -z`, `xargs -0` et `sha256sum` pour la signature |
 | dépôt Cyrius, commit `7c060db`, avec ses dépendances Python | l'étage CYP2D6 |
 | ressource de données PyPGx 0.27.0 (`PYPGX_BUNDLE`) | le typage PyPGx, s'il est activé |
 
@@ -279,7 +279,7 @@ l'interpréteur et les tables sont les mêmes avec ou sans lui
 | `--fils` | 4 | fils pour samtools, l'étage CYP2D6 et l'étage HLA |
 | `--etage` | tous | ne fait tourner que les étages nommés, voir § 3.3 |
 | `--reprise` | absente | réutilise les intermédiaires si les entrées sont identiques |
-| `--si-incomplet` | absente | ne refait rien si le dossier porte déjà le résultat complet de ces entrées, de ces options et de cette version |
+| `--si-incomplet` | absente | saute un prototype vérifié pour les mêmes entrées et options. Avec une identité ou un contexte, le rendu est refait. |
 | `--version` | — | version du module |
 
 | Variable | Rôle |
@@ -317,7 +317,7 @@ est ce qui tourne étage par étage. Un ordonnanceur peut ainsi réserver à cha
 
 | Ordre | Étages | À savoir |
 |---|---|---|
-| 1 | `recevabilite` | ouvre le dossier : seule à le purger et à remettre la trace à zéro |
+| 1 | `recevabilite` | ouvre le dossier et remet la table d'états à zéro |
 | 2 | `filtre`, `tranche` | |
 | 3 | `qc` | peut refuser le génome |
 | 4 | `cyp2d6`, `hla`, `pypgx` | **indépendants, à lancer ensemble** |
@@ -337,6 +337,10 @@ mémoire d'un processus qu'il ne partage plus :
 Le code de retour d'un étage lancé seul ne dit que **ses** étages. L'étage
 `provenance` rend le code de l'exécution complète. Un étage relancé après un échec
 compte par sa dernière exécution, et la trace note le nombre de tentatives.
+Une relance isolée invalide la trace de réussite et les fichiers en aval.
+Après un nouveau filtre ou une nouvelle tranche, refaire le contrôle qualité.
+Terminer par `appels,pharmcat,rendu,provenance` après les typages, ou par
+`rendu,provenance` si seule l'identité a changé.
 
 `exemples/pgx_genome.nf` en donne une recette Nextflow, un processus par étage,
 qui déclare pour chacun les cœurs et la mémoire mesurés (§ 9). Elle reçoit le
@@ -386,9 +390,12 @@ sans interprétation, le typage complémentaire (PyPGx), puis la conclusion et l
 
 <p align="center"><img src="figures/exemple_cr_HG00140.png" alt="Compte rendu d'un génome public en contexte épilepsie : abacavir et carbamazépine contre-indiqués, résultats des treize gènes du périmètre, positions du core panel hors interprétation, typage complémentaire, conclusion et limites" width="620"></p>
 
-**Le champ à surveiller est `reussite_complete`**, dans `provenance.json`. Il vaut
-`true` seulement si les neuf étages requis sont présents et qu'aucun étage,
-l'optionnel compris, n'est en échec. Un dictionnaire d'étages vide donne `false`.
+**Le champ à surveiller est `reussite_complete`**, dans `provenance.json`.
+Il vaut `true` seulement si les neuf étages requis sont présents et qu'aucun
+étage, l'optionnel compris, n'est en échec. Il faut aussi que les cinq livrables
+soient présents, non vides et conformes aux empreintes SHA-256 de `livraison`.
+Leur contrôle peut être rejoué avec
+`python3 bin/provenance.py --complet DOSSIER/sortie/provenance.json`.
 
 Un étage peut porter l'état **sans résultat** : il a tourné jusqu'au bout et n'a
 rien conclu. Ce n'est pas une défaillance du module, le gène concerné est rendu
@@ -627,10 +634,17 @@ n'est pas un seuil satisfait.
 attendus sont construits, jamais devinés par un motif. Un reste d'exécution
 antérieure ne peut pas être repris à la place du fichier courant.
 
-**Les intermédiaires sont liés à un hash des entrées.** Sans `--reprise`, le
-dossier de travail est purgé. Avec `--reprise`, les intermédiaires ne sont
-réutilisés que si l'alignement, le fichier de variants, la référence, les
-ressources et les seuils sont identiques.
+**Reprendre un calcul.** Sans `--reprise`, le dossier de travail est purgé.
+La signature lie les intermédiaires à l'échantillon, aux chemins, tailles,
+dates et premier Mio des entrées, aux index, aux seuils, au code, aux
+ressources et à la configuration des outils. Cette clé rapide ne vérifie pas
+l'intégralité des grands fichiers.
+
+`--si-incomplet` exige en plus une trace complète, les cinq fichiers intacts
+et des images dont l'identifiant reste vérifiable. Une demande avec
+`--identite` ou `--contexte` refait toujours le rendu. Un ancien PDF
+personnalisé ne peut pas servir de prototype. La trace indique si le rendu
+était personnalisé sans y copier le nom du patient.
 
 **Une recommandation forte non traduite sort en texte source, jamais omise**, et
 les médicaments concernés sont nommés en bas du compte rendu. Écarter ce qu'on ne

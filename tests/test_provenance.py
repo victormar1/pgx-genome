@@ -62,6 +62,19 @@ class Empreinte(unittest.TestCase):
                                                "absent_xyz_prov")), "")
 
 
+    def test_la_cle_depend_aussi_de_l_index_et_du_moteur(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "a.vcf.gz")
+            with open(f, "w") as fh:
+                fh.write("identique")
+            args = ("", f, "", "", "")
+            cle = p.empreinte_entrees(*args, "docker")
+            self.assertNotEqual(cle, p.empreinte_entrees(*args, "apptainer"))
+            with open(f + ".tbi", "w") as fh:
+                fh.write("nouvel index")
+            self.assertNotEqual(cle, p.empreinte_entrees(*args, "docker"))
+
+
 class VersionsExterieures(unittest.TestCase):
     def test_un_outil_absent_ne_leve_pas(self):
         # Les versions sont relevees par sous-processus ; l'absence de l'outil
@@ -94,12 +107,23 @@ class VersionsExterieures(unittest.TestCase):
         self.assertIsInstance(p.version_git(tempfile.gettempdir()), (str, dict))
 
 
+def livraison(d):
+    dossier = os.path.join(d, "sortie")
+    os.makedirs(dossier, exist_ok=True)
+    for nom in ("CR_ECH.pdf", "ECH.report.json", "ECH.genotypes.tsv",
+                "ECH.variants.tsv", "ECH.annotations.tsv"):
+        with open(os.path.join(dossier, nom), "w") as fh:
+            fh.write(nom)
+    return {"fichiers": p.empreintes_livrables(dossier, "ECH"), "personnalise": False}
+
+
 class ReussiteComplete(unittest.TestCase):
     """Le champ que surveille une plateforme, mesure en executant le module."""
 
     def setUp(self):
         self.d = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.d, "travail"))
+        p.ecrire_json(os.path.join(self.d, "travail", "livraison.json"), livraison(self.d))
         self.entrees = {}
         for nom in ("cram", "vcf"):
             c = os.path.join(self.d, nom + ".bin")
@@ -226,8 +250,15 @@ class Complet(unittest.TestCase):
     dans un lot : une trace n'est acquise que complete, et de ces entrees."""
 
     def trace(self, contenu):
-        f = tempfile.mktemp(suffix=".json")
-        self.addCleanup(lambda: os.path.exists(f) and os.unlink(f))
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        controle = livraison(d)
+        image = "a@sha256:" + "a" * 64
+        f = os.path.join(d, "sortie", "provenance.json")
+        if isinstance(contenu, dict):
+            contenu = dict({"echantillon": "ECH", "livraison": controle,
+                            "moteur": "apptainer", "outils": {image: image}},
+                           **contenu)
         with open(f, "w", encoding="utf-8") as fh:
             fh.write(contenu if isinstance(contenu, str) else json.dumps(contenu))
         return f
@@ -236,6 +267,26 @@ class Complet(unittest.TestCase):
         f = self.trace({"reussite_complete": True, "signature": "S"})
         self.assertTrue(p.complet(f))
         self.assertTrue(p.complet(f, "S"))
+
+    def test_un_fichier_manquant_vide_ou_modifie_invalide_la_trace(self):
+        for nom in ("CR_ECH.pdf", "ECH.report.json", "ECH.genotypes.tsv",
+                    "ECH.variants.tsv", "ECH.annotations.tsv"):
+            f = self.trace({"reussite_complete": True, "signature": "S"})
+            fichier = os.path.join(os.path.dirname(f), nom)
+            for valeur in ("x", ""):
+                with open(fichier, "w") as fh:
+                    fh.write(valeur)
+                self.assertFalse(p.complet(f), nom)
+            os.remove(fichier)
+            self.assertFalse(p.complet(f, "S"), nom)
+
+    def test_une_trace_seule_ou_une_image_non_verifiable_ne_se_reprend_pas(self):
+        f = self.trace({"reussite_complete": True, "signature": "S", "livraison": {}})
+        self.assertFalse(p.complet(f, "S"))
+        for outils in ({}, {"a": "a"}, {"a": "ancien"}, {"a@sha256:abc": "a@sha256:abc"}):
+            f = self.trace({"reussite_complete": True, "signature": "S", "outils": outils})
+            self.assertTrue(p.complet(f))
+            self.assertFalse(p.complet(f, "S"))
 
     def test_une_trace_incomplete(self):
         self.assertFalse(p.complet(self.trace({"reussite_complete": False,

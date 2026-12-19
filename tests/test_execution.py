@@ -117,6 +117,80 @@ class Execution(unittest.TestCase):
         d = os.path.join(self.sortie, "sortie")
         return sorted(os.listdir(d)) if os.path.isdir(d) else []
 
+    def test_un_prototype_ne_remplace_pas_un_rendu_demande(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        r = self.lancer("--si-incomplet", "--contexte", "essai")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("deja complet", r.stdout)
+        self.assertTrue(self.trace()["livraison"]["personnalise"])
+        self.assertNotIn("essai", self.trace()["signature"])
+
+    def test_un_nouveau_filtre_oblige_a_recalculer_la_qualite(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        self.assertEqual(self.lancer("--etage", "filtre").returncode, 0)
+        for nom in ("qualifie.vcf.gz", "perimetre.json", "qc_positions.tsv"):
+            self.assertFalse(os.path.exists(os.path.join(self.sortie, "travail", nom)), nom)
+        r = self.lancer("--etage", "appels,pharmcat")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("HG00699.report.json", self.livrables())
+
+    def test_la_reprise_ne_conserve_pas_une_autre_identite(self):
+        ident = os.path.join(self.d, "identite.json")
+        with open(ident, "w", encoding="utf-8") as fh:
+            json.dump({"patient": "FICTIF A"}, fh)
+        self.assertEqual(self.lancer("--identite", ident).returncode, 0)
+        # Le meme chemin designe desormais une identite invalide.
+        with open(ident, "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        r = self.lancer("--si-incomplet", "--identite", ident)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("CR_HG00699.pdf", self.livrables())
+        self.assertNotIn("FICTIF", json.dumps(self.trace()))
+
+    def test_un_rendu_personnalise_ne_devient_pas_un_prototype_en_cache(self):
+        self.assertEqual(self.lancer("--contexte", "essai").returncode, 0)
+        r = self.lancer("--si-incomplet")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("deja complet", r.stdout)
+        self.assertNotIn("essai", self.trace()["signature"])
+
+    def test_une_sortie_absente_ou_alteree_est_refaite(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        d = os.path.join(self.sortie, "sortie")
+        os.remove(os.path.join(d, "CR_HG00699.pdf"))
+        r = self.lancer("--si-incomplet")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("CR_HG00699.pdf", self.livrables())
+        with open(os.path.join(d, "HG00699.variants.tsv"), "a") as fh:
+            fh.write("invalide\n")
+        r = self.lancer("--si-incomplet")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("deja complet", r.stdout)
+
+    def test_la_reprise_verifie_la_configuration(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        r = self.lancer("--si-incomplet", PGX_IMG_PHARMCAT="autre")
+        self.assertNotIn("deja complet", r.stdout)
+        r = self.lancer("--si-incomplet", PGX_IMG_PHARMCAT="autre", PGX_PYPGX="doublure")
+        self.assertNotIn("deja complet", r.stdout)
+        self.assertNotEqual(self.etat("pypgx"), "IGNORE")
+
+    def test_la_reprise_ne_transmet_pas_un_ancien_cyp2d6(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        r = self.lancer("--reprise", PGX_CYRIUS="")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        with open(os.path.join(self.sortie, "travail", "appels_externes.tsv")) as fh:
+            self.assertNotIn("CYP2D6", fh.read())
+
+    def test_une_relance_isolee_invalide_les_sorties_en_aval(self):
+        self.assertEqual(self.lancer().returncode, 0)
+        r = self.lancer("--etage", "cyp2d6", FAUX_D6="*1/*1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("CR_HG00699.pdf", self.livrables())
+        self.assertNotIn("HG00699.report.json", self.livrables())
+        self.assertNotEqual(self.lancer("--etage", "provenance").returncode, 0)
+        self.assertFalse(self.trace()["reussite_complete"])
+
     def test_une_longueur_vcf_incompatible_est_refusee(self):
         vcf = os.path.join(self.d, "autre.vcf.gz")
         with gzip.open(VCF, "rt") as src, gzip.open(vcf, "wt") as dst:
@@ -727,7 +801,7 @@ class Execution(unittest.TestCase):
         os.remove(os.path.join(self.sortie, "travail", "qc_positions.tsv"))
         r = self.lancer("--etage", "rendu")
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.livrables(), ["HG00699.report.json", "provenance.json"])
+        self.assertEqual(self.livrables(), ["HG00699.report.json"])
         with open(os.path.join(self.sortie, "travail", "etats.tsv"),
                   encoding="utf-8") as fh:
             self.assertIn("rendu	ECHEC", fh.read().split("rendu	OK")[-1])
@@ -739,7 +813,7 @@ class Execution(unittest.TestCase):
             fh.write("{}")
         r = self.lancer("--etage", "rendu", "--identite", ident)
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.livrables(), ["HG00699.report.json", "provenance.json"])
+        self.assertEqual(self.livrables(), ["HG00699.report.json"])
 
     def test_aucun_appel_externe_n_est_pas_un_echec_des_appels(self):
         # Cyrius ne conclut pas et le typage HLA echoue : il n'y a aucune ligne

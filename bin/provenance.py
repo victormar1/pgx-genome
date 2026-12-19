@@ -8,7 +8,7 @@ eux-memes, les seuils, et l etat de chaque etage.
 `reussite_complete` est faux des qu un etage manque ou echoue. Un dictionnaire
 d etages vide donne faux, jamais vrai.
 """
-import argparse, datetime, hashlib, json, os, subprocess, sys
+import argparse, datetime, hashlib, json, os, re, subprocess, sys, tempfile
 
 from qc_perimetre import EQUILIBRE_MIN
 
@@ -116,24 +116,113 @@ def contigs_renommes(sortie):
     return d
 
 
-def complet(chemin, signature=None):
-    """Cette trace est-elle celle d une execution aboutie, et, si une signature
-    est donnee, de ces entrees ? Une trace absente, illisible ou sans signature
-    n est jamais tenue pour acquise."""
+def empreinte_entrees(cram, vcf, fasta, cyrius, bundle, *options):
+    """Inclure les index et la configuration dans la cle des intermediaires.
+
+    Pour les gros fichiers, taille, dates fines et premier Mio. Cette cle
+    rapide n'est pas une somme de controle integrale des donnees.
+    """
+    valeurs = list(options)
+    for fichier in (cram, vcf, fasta):
+        valeurs.append(os.path.realpath(fichier) if fichier else "")
+        if fichier and os.path.isfile(fichier):
+            st = os.stat(fichier)
+            valeurs.extend((st.st_size, st.st_mtime_ns, st.st_ctime_ns, sha256(fichier, 1 << 20)))
+    for index in (cram + ".crai", cram + ".bai", os.path.splitext(cram)[0] + ".bai",
+                  os.path.splitext(cram)[0] + ".crai", cram + ".csi",
+                  vcf + ".tbi", vcf + ".csi", fasta + ".fai" if fasta else ""):
+        valeurs.append(sha256(index))
+    for dossier, nom in ((cyrius, "star_caller.py"), (bundle, "VERSION")):
+        valeurs.extend((dossier, version_git(dossier),
+                        sha256(os.path.join(dossier, nom)) if dossier else ""))
+    return hashlib.sha256(json.dumps(valeurs).encode()).hexdigest()
+
+
+def ecrire_json(chemin, contenu):
+    """Un lecteur ne rencontre jamais une trace en cours d'ecriture."""
+    tmp = tempfile.NamedTemporaryFile("w", dir=os.path.dirname(chemin),
+                                      delete=False, encoding="utf-8")
+    try:
+        with tmp:
+            json.dump(contenu, tmp, ensure_ascii=False, indent=1)
+        os.replace(tmp.name, chemin)
+    finally:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
+
+
+def empreintes_livrables(dossier, ech):
+    """Les cinq fichiers du rendu, controles avant publication et avant reprise."""
+    if not isinstance(ech, str) or not ech or os.path.basename(ech) != ech:
+        return {}
+    noms = ["CR_%s.pdf" % ech, ech + ".report.json"]
+    noms.extend(ech + "." + role + ".tsv" for role in ("genotypes", "annotations", "variants"))
+    resultats = {}
+    for nom in noms:
+        chemin = os.path.join(dossier, nom)
+        if os.path.islink(chemin) or not os.path.isfile(chemin) or not os.path.getsize(chemin):
+            return {}
+        resultats[nom] = sha256(chemin)
+    return resultats
+
+
+def lire_json(chemin):
     try:
         with open(chemin, encoding="utf-8") as fh:
             d = json.load(fh)
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
+        return {}
+
+
+def livraison_valide(dossier, ech, livraison):
+    if not isinstance(livraison, dict) or not livraison.get("fichiers"):
         return False
-    if not isinstance(d, dict) or d.get("reussite_complete") is not True:
+    try:
+        return livraison["fichiers"] == empreintes_livrables(dossier, ech)
+    except OSError:
         return False
-    return signature is None or d.get("signature") == signature
+
+
+def complet(chemin, signature=None):
+    """Sans signature, verifie le rendu courant. Avec, autorise ou non son remploi."""
+    d = lire_json(chemin)
+    if d.get("reussite_complete") is not True:
+        return False
+    livraison = d.get("livraison")
+    if not livraison_valide(os.path.dirname(chemin), d.get("echantillon"), livraison):
+        return False
+    if signature is None:
+        return True
+    # Une identite ou un contexte ne sont jamais mis en cache. Aucun nom,
+    # date de naissance ou hash d'identite dans la signature du calcul.
+    if d.get("signature") != signature or livraison.get("personnalise") is not False:
+        return False
+    outils = d.get("outils")
+    if not isinstance(outils, dict) or not outils:
+        return False
+    for image, version in outils.items():
+        if not version or (version == image and not re.search(r"@sha256:[0-9a-f]{64}$", image)):
+            return False
+        if version_image(image, d.get("moteur")) != version:
+            return False
+    return True
 
 
 def main():
-    # provenance.py --complet TRACE [SIGNATURE] : interroge une trace, n ecrit rien.
     if len(sys.argv) >= 3 and sys.argv[1] == "--complet":
         return 0 if complet(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None) else 1
+    if sys.argv[1:2] == ["--empreinte"]:
+        print(empreinte_entrees(*sys.argv[2:]))
+        return 0
+    if sys.argv[1:2] == ["--livrer"]:
+        sortie, ech, mode = sys.argv[2:]
+        fichiers = empreintes_livrables(os.path.join(sortie, "sortie"), ech)
+        if not fichiers:
+            return 1
+        ecrire_json(os.path.join(sortie, "travail", "livraison.json"),
+                    {"fichiers": fichiers, "personnalise": mode != "prototype"})
+        return 0
     p = argparse.ArgumentParser()
     p.add_argument("--sortie", required=True)
     p.add_argument("--echantillon", required=True)
@@ -192,6 +281,11 @@ def main():
               if v["etat"] not in ("OK", "SANS_RESULTAT", "IGNORE")]
     sans = [e for e, v in etats.items() if v["etat"] == "SANS_RESULTAT"]
     ignores = [e for e, v in etats.items() if v["etat"] == "IGNORE"]
+    livraison = lire_json(os.path.join(a.sortie, "travail", "livraison.json"))
+    if etats.get("rendu", {}).get("etat") == "OK" and not livraison_valide(
+            os.path.join(a.sortie, "sortie"), a.echantillon, livraison):
+        etats["rendu"].update(etat="ECHEC", detail="livraison absente ou alteree")
+        echecs.append("rendu")
     reussite = bool(etats) and not manquants and not echecs
 
     ressources = {}
@@ -205,6 +299,7 @@ def main():
         # Ce qui permet de dire, plus tard, que ce resultat est bien celui de
         # ces entrees : pgx_genome.sh --si-incomplet la compare a la sienne.
         "signature": a.signature,
+        "livraison": livraison,
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "entrees": {
             "alignement": os.path.abspath(a.cram),
@@ -247,8 +342,7 @@ def main():
         "reussite_complete": reussite,
     }
     os.makedirs(os.path.join(a.sortie, "sortie"), exist_ok=True)
-    json.dump(d, open(os.path.join(a.sortie, "sortie", "provenance.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    ecrire_json(os.path.join(a.sortie, "sortie", "provenance.json"), d)
     print("provenance ecrite, reussite complete :", reussite,
           ("| manquants : " + ",".join(manquants)) if manquants else "",
           ("| echecs : " + ",".join(echecs)) if echecs else "")

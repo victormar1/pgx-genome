@@ -119,7 +119,7 @@
 
     <rect x="352" y="438" width="340" height="34" rx="5" fill="#fff" stroke="#17332B"/>
     <text x="522" y="452" text-anchor="middle" font-weight="700">Provenance <tspan font-weight="400" font-size="8.5" fill="#5F726B">(toujours exécutée)</tspan></text>
-    <text x="522" y="465" text-anchor="middle" font-size="8.5" fill="#5F726B">hash CRAM/VCF/FASTA et ressources · digests des images · état des étages</text>
+    <text x="522" y="465" text-anchor="middle" font-size="8.5" fill="#5F726B">entrées et images · état des étages · 5 empreintes de livraison</text>
   </g>
 
   <!-- fichiers intermediaires (travail/) -->
@@ -145,7 +145,7 @@
     <rect x="447" y="400" width="150" height="20" rx="10" fill="#DDF1E9" stroke="#1B9E77"/>
     <text x="522" y="414" text-anchor="middle">match_warnings.txt</text>
     <rect x="110" y="482" width="130" height="20" rx="10" fill="#DDF1E9" stroke="#1B9E77"/>
-    <text x="175" y="496" text-anchor="middle">CR_&lt;ECH&gt;.pdf</text>
+    <text x="175" y="496" text-anchor="middle">PDF + 3 tables TSV</text>
     <rect x="457" y="482" width="130" height="20" rx="10" fill="#DDF1E9" stroke="#1B9E77"/>
     <text x="522" y="496" text-anchor="middle">provenance.json</text>
   </g>

@@ -510,33 +510,16 @@ au_nommage_du_module() {  # $1 extraction BAM, reecrite sur place
 }
 
 # --------------------------------------------------------------- 0. recevabilite
-# Les intermediaires ne sont reutilisables que s'ils viennent des memes entrees.
-# Sans cette empreinte, une reprise apres correction du manifeste melangerait
-# deux echantillons sans que rien ne le signale.
-empreinte() {
-  # taille et date du fichier, plus le debut de son contenu : suffisant pour
-  # distinguer deux entrees, sans lire trente gigaoctets
-  local f="$1"
-  [ -s "$f" ] || { echo "absent"; return; }
-  printf '%s %s %s' "$(stat -c '%s' "$f")" "$(stat -c '%Y' "$f")" \
-    "$(head -c 1048576 "$f" | sha256sum | cut -c1-32)"
-}
-# La reference fait partie des entrees : la tranche, la profondeur et tout ce
-# qui en decoule changent avec elle. Hors de la signature, elle laisserait une
-# reprise reutiliser un travail fait avec une autre reference, et un alignement
-# decode avec la mauvaise reference ne leve rien. Les
-# ressources y entrent aussi : une position ajoutee au perimetre change la
-# tranche sans toucher aux entrees. Le seuil d'equilibre allelique n'y
-# figure pas : il n'est pas reglable en ligne de commande, et l'etage de
-# controle qualite qui le porte est rejoue a chaque execution. L'echantillon
-# y figure : un fichier de variants peut porter plusieurs individus, et les
-# memes fichiers lus pour un autre nom ne donnent pas les memes intermediaires.
-# Le contenu, et non le nom ni la taille : une position corrigee a taille
-# egale doit invalider la reprise. Cent soixante kilooctets, cent cinquante
-# millisecondes.
-EMPREINTE_RES=$(find "$RES" -type f -print0 2>/dev/null | sort -z \
-  | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -c1-16)
-SIGNATURE="$(empreinte "$CRAM")|$(empreinte "$VCF")|$(empreinte "$FASTA")|ech=$ECH|gq=$GQ|prof=$PROF|couv=$COUV_MIN|mel=$MELANGE_MAX|filtre=${IGNORER_FILTRE:-respecte}|res=$EMPREINTE_RES|version=$(cat "$RACINE/VERSION" 2>/dev/null || echo inconnue)"
+# La signature des calculs est partagee entre les etages. L'identite
+# n'arrive qu'au rendu, et interdit a elle seule le saut du dossier.
+EMPREINTE=$(python3 "$RACINE/bin/provenance.py" --empreinte \
+  "$CRAM" "$VCF" "$FASTA" "$CYRIUS" "${PYPGX_BUNDLE:-}" \
+  "$IMAGES" "$MOTEUR" "${PGX_PYPGX:-}") || exit 1
+EMPREINTE_RES=$(find "$RES" "$RACINE/bin" -type f ! -path '*/__pycache__/*' -print0 \
+  | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-32) || exit 1
+SIGNATURE="$EMPREINTE|ech=$ECH|gq=$GQ|prof=$PROF|couv=$COUV_MIN|mel=$MELANGE_MAX|filtre=${IGNORER_FILTRE:-respecte}|res=$EMPREINTE_RES|version=$(cat "$RACINE/VERSION" 2>/dev/null || echo inconnue)"
+MODE_RENDU=prototype
+if [ -n "$IDENTITE" ] || [ -n "$CONTEXTE" ]; then MODE_RENDU=personnalise; fi
 SIG_FICHIER="$T/signature.txt"
 # La recevabilite ouvre le dossier : elle seule le purge et remet la trace a
 # zero. Un etage lance seul le reprend la ou il en est, a condition qu'il porte
@@ -546,12 +529,13 @@ SIG_FICHIER="$T/signature.txt"
 # Un resultat complet n'est tenu pour acquis que s'il porte cette signature : un
 # lot relance apres correction du manifeste, changement d'un seuil ou mise a
 # jour du module ne garde pas sous le meme identifiant le resultat d'avant.
-if [ "$SI_INCOMPLET" = 1 ] && [ "$DECOUPE" = 0 ] \
+if [ "$SI_INCOMPLET" = 1 ] && [ "$DECOUPE" = 0 ] && [ "$MODE_RENDU" = prototype ] \
    && python3 "$RACINE/bin/provenance.py" --complet "$SORTIE/sortie/provenance.json" "$SIGNATURE"; then
   echo "deja complet pour ces entrees : rien a refaire"
   exit 0
 fi
 if a_faire recevabilite; then
+  rm -f "$SORTIE/sortie/provenance.json" "$T/livraison.json" || exit 1
   # Les intermediaires ne se gardent que signes de ces entrees, et sur demande.
   if [ "$REPRISE" = 1 ] && [ -s "$SIG_FICHIER" ] \
      && [ "$(cat "$SIG_FICHIER")" = "$SIGNATURE" ]; then
@@ -589,6 +573,29 @@ else
   fi
   COLONNE=$(cat "$COLONNE_F" 2>/dev/null)
   dire "etage(s) $ETAGES"
+  # Un nouveau filtre ou une nouvelle tranche oblige a refaire le QC.
+  if a_faire filtre || a_faire tranche; then
+    rm -f "$QUAL" "$QUAL.tbi" "$T/qualifie.vcf" "$T/perimetre.json" \
+      "$T/verdict.tsv" "$T/qc_positions.tsv" "$DEPTH" "$PRE" || exit 1
+  fi
+  if a_faire tranche; then
+    rm -f "$TRANCHE" "$TRANCHE.bai" "$T/hla.tsv" "$T/hla.image" \
+      "$T/mhc_1.fq" "$T/mhc_2.fq" "$T/pypgx.tsv" "$T/pypgx.json" || exit 1
+  fi
+  # Une relance isolee invalide le rendu et ses dependants, y compris
+  # lorsqu'elle s'interrompt avant d'inscrire son nouvel etat.
+  rm -f "$SORTIE/sortie/provenance.json" || exit 1
+  if [ "$ETAGES" != provenance ]; then
+    rm -f "$T/livraison.json" "$SORTIE/sortie/CR_$ECH.pdf" \
+      "$SORTIE/sortie/$ECH."{genotypes,annotations,variants}.tsv || exit 1
+    for etage in ${ETAGES//,/ }; do
+      case "$etage" in
+        provenance|rendu) ;;
+        pharmcat) rm -f "$RAP" || exit 1;;
+        *) rm -f "$RAP" "$PO" || exit 1;;
+      esac
+    done
+  fi
 fi
 # Les lignes d'etat ecrites par cette execution, et elles seules, decident de
 # son code de retour quand elle ne fait tourner qu'une partie des etages.
@@ -707,6 +714,7 @@ fi
 # module se comporte exactement comme avant.
 if a_faire filtre; then
 entamer filtre
+rm -f "$FIL" "$FIL.tbi" || exit 1
 BEDR="$T/regions.bed"
 reunir "$BEDR" "$RES/pharmcat_positions.bed" "$RES/rnpgx_complement.bed"
 if extraire "$BEDR" "$FIL"; then
@@ -771,6 +779,8 @@ fi
 # ------------------------------------------------------- 2b. controle qualite
 if a_faire qc; then
 entamer qc
+rm -f "$QUAL" "$QUAL.tbi" "$T/qualifie.vcf" "$T/perimetre.json" \
+  "$T/verdict.tsv" "$T/qc_positions.tsv" "$DEPTH" "$PRE" || exit 1
 PROFOK=0
 BEDP="$T/positions_mesurees.bed"
 # La profondeur sur les positions du typage complementaire est ce qui distingue
@@ -823,6 +833,7 @@ fi
 # --------------------------------------------------------------- 3. CYP2D6
 if a_faire cyp2d6; then
 entamer cyp2d6
+rm -f "$D6" "$T/cyp2d6.json" || exit 1
 if [ -z "$CYRIUS" ]; then
   clore ECHEC "ECHEC, chemin Cyrius non fourni (PGX_CYRIUS)" "PGX_CYRIUS non defini"
 else
@@ -901,7 +912,8 @@ if [ "$REPRISE" = 1 ] && [ -s "$T/hla.tsv" ] && [ "$(wc -l < "$T/hla.tsv")" -ge 
    && [ "$(cat "$T/hla.image")" = "$(empreinte_image "$IMG_OPTITYPE")" ]; then
   HLA_REPRIS=1
 else
-  rm -rf "$T/hla"
+  rm -f "$T/hla.tsv" "$T/hla.image" || exit 1
+  rm -rf "$T/hla" || exit 1
 fi
 # Les lectures sont ecrites a part et mises en place seulement si les trois
 # commandes du tuyau ont abouti : un flux interrompu laisse des fichiers assez
@@ -970,6 +982,7 @@ fi
 # indistinguable d'une absence de lecture.
 if a_faire pypgx; then
 entamer pypgx
+rm -f "$T/pypgx.tsv" "$T/pypgx.json" "$PGV" "$PGV.tbi" || exit 1
 if [ -z "$CAT_PYPGX" ]; then
   clore IGNORE "ignore (ni PGX_IMG_PYPGX ni PGX_PYPGX)" "typeur non defini"
 elif extraire "$RES/pypgx_regions.bed" "$PGV"; then
@@ -1000,23 +1013,25 @@ fi
 # ------------------------------------------------------- 5. appels externes
 if a_faire appels; then
 entamer appels
+rm -f "$PO" || exit 1
 if python3 "$RACINE/bin/appels_externes.py" --travail "$T" --sortie "$PO" >>"$JOURNAL" 2>&1; then
   # grep -c ecrit deja zero quand rien ne correspond : un « || echo 0 » le doublerait
   nlig=$(grep -c . "$PO" 2>/dev/null); nlig=${nlig:-0}
   # coherence : un etage marque OK doit avoir depose sa ligne
-  attendu=0
-  grep -q '^cyp2d6	OK' "$ETATS" && attendu=$((attendu+1))
-  grep -q '^hla	OK' "$ETATS" && attendu=$((attendu+2))
+  attendu=$(awk -F'\t' '$1=="cyp2d6"{d=$2} $1=="hla"{h=$2}
+    END{print (d=="OK")+2*(h=="OK")}' "$ETATS")
   # MT-RNR1 n'est attendu que si l'etage 4b l'a effectivement rendu : un gene
   # non conclusif ne doit pas faire echouer l'etage des appels externes.
   [ -s "$T/pypgx.tsv" ] && awk -F'\t' '$1=="MT-RNR1" && $3=="rendu"{f=1} END{exit !f}' "$T/pypgx.tsv" \
     && attendu=$((attendu+1))
-  if [ "$nlig" -ge "$attendu" ]; then
+  if [ "$nlig" -eq "$attendu" ]; then
     clore OK "$nlig ligne(s)" "$nlig lignes"
   else
+    rm -f "$PO"
     clore ECHEC "ECHEC, $nlig ligne(s) pour $attendu attendue(s)" "$nlig lignes pour $attendu attendues"
   fi
 else
+  rm -f "$PO"
   clore ECHEC "ECHEC" "appels_externes.py"
 fi
 fi
@@ -1029,6 +1044,8 @@ entamer pharmcat
 rm -f "$PRE" "$RAP"
 if [ ! -s "$QUAL" ]; then
   clore ECHEC "ECHEC, VCF qualifie absent" "qualifie.vcf.gz absent"
+elif [ ! -f "$PO" ]; then
+  clore ECHEC "ECHEC, appels externes absents" "appels_externes.tsv absent"
 elif conteneur "$T" "$IMG_PHARMCAT" \
        /pharmcat/pharmcat_vcf_preprocessor -vcf "$QUAL" -o "$T" --absent-to-ref >>"$JOURNAL" 2>&1 \
      && [ -s "$PRE" ]; then
@@ -1049,6 +1066,7 @@ fi
 # --------------------------------------------------------------- 7. rendu
 if a_faire rendu; then
 entamer rendu
+rm -f "$T/livraison.json" || exit 1
 # Le document et les tables sortent ensemble ou pas du tout : ceux d'un rendu
 # anterieur ne survivent pas a un rendu qui echoue.
 LIVRES="CR_$ECH.pdf $ECH.genotypes.tsv $ECH.variants.tsv $ECH.annotations.tsv"
@@ -1066,13 +1084,15 @@ if [ -s "$RAP" ] && [ -s "$T/perimetre.json" ]; then
     # Les tables lisent la meme logique que le document : genotype, variants
     # et annotation, separes, pour qui reprend les resultats sans le PDF.
     if python3 "$RACINE/bin/resultats.py" --rapport "$RAP" --perimetre "$T/perimetre.json" \
-         --sortie "$SORTIE/sortie" --echantillon "$ECH" >>"$JOURNAL" 2>&1; then
+         --sortie "$SORTIE/sortie" --echantillon "$ECH" >>"$JOURNAL" 2>&1 \
+       && python3 "$RACINE/bin/provenance.py" --livrer "$SORTIE" "$ECH" "$MODE_RENDU" >>"$JOURNAL" 2>&1; then
       clore OK "$SORTIE/sortie/CR_$ECH.pdf" "CR_$ECH.pdf"
     else
       for f in $LIVRES; do rm -f "$SORTIE/sortie/$f"; done
       clore ECHEC "ECHEC" "resultats.py"
     fi
   else
+    for f in $LIVRES; do rm -f "$SORTIE/sortie/$f"; done
     clore ECHEC "ECHEC" "compte_rendu.py"
   fi
 else

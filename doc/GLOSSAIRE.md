@@ -27,7 +27,7 @@ du domaine.
 | Non conclusif | gène dont une position définissante n'est pas lue ou pas qualifiée : aucun diplotype n'est rendu | no-call |
 | Partiel | gène rendu alors qu'une partie de ses positions manque ; la proportion lue figure au compte rendu | partial call |
 | Critère d'acceptation | seuil qui refuse le génome au sortir du contrôle qualité, sans compte rendu : couverture médiane, part d'hétérozygotes déséquilibrés | acceptance criterion, QC gate |
-| `reussite_complete` | vrai si les neuf étages requis ont abouti et qu'aucun étage, 4b compris s'il est activé, n'est en échec | — |
+| `reussite_complete` | vrai si les neuf étages requis ont abouti et qu'aucun étage, 4b compris s'il est activé, n'est en échec et que les cinq fichiers livrés ont été vérifiés | — |
 
 ## Validation
 
