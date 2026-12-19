@@ -118,9 +118,23 @@ def genotypes(rapport, meta, typage, table):
 def _alleles(gt, ref, alt):
     """Le genotype en alleles : sur un site a plusieurs alleles, l'indice seul
     ne dit pas lequel est porte."""
-    noms = [ref] + alt.split(",")
-    return "".join(noms[int(x)] if x.isdigit() and int(x) < len(noms) else x
-                   for x in re.split(r"([/|])", gt))
+    noms = [ref] + (alt.split(",") if alt not in ("", ".") else [])
+    def allele(m):
+        i = int(m.group())
+        if i >= len(noms):
+            raise ValueError("indice de genotype sans allele : %s pour %s > %s" % (gt, ref, alt))
+        return noms[i]
+    return re.sub(r"\d+", allele, gt)
+
+
+def observations(positions):
+    """Chaque ligne d'un site decompose garde son propre REF, ALT et GT."""
+    for p in positions:
+        if p.get("appels_multiples"):
+            for ref, alt, gt in json.loads(p["appels_multiples"]):
+                yield dict(p, ref=ref, alt=alt, genotype=gt)
+        else:
+            yield p
 
 
 def variants(positions, rapport, lignes_genotypes, table):
@@ -132,7 +146,7 @@ def variants(positions, rapport, lignes_genotypes, table):
                for e in (rapport.get("genes") or {}).values()
                for v in e.get("variants") or []}
     out = []
-    for p in positions:
+    for p in observations(positions):
         gt = p.get("genotype") or ""
         if not any(x.isdigit() and int(x) > 0 for x in re.split(r"[/|]", gt)):
             continue
@@ -189,9 +203,12 @@ def annotations(rapport, meta, tr, table):
 
 
 # -------------------------------------------------------------------- script
-def _table(chemin):
+def _table(chemin, colonnes=()):
     with open(chemin, encoding="utf-8", newline="") as fh:
-        return list(csv.DictReader(fh, delimiter="\t"))
+        table = csv.DictReader(fh, delimiter="\t")
+        if not set(colonnes).issubset(table.fieldnames or []):
+            raise ValueError("qc_positions.tsv ancien ou incomplet, relancer le controle qualite")
+        return list(table)
 
 
 def main():
@@ -217,9 +234,11 @@ def main():
     # table sans les deux autres.
     try:
         g = genotypes(rapport, meta, typage, table)
+        positions = _table(os.path.join(travail, "qc_positions.tsv"),
+                           ("ref", "alt", "genotype", "ref_catalogue", "alt_catalogue",
+                            "appels_multiples"))
         tables = {"genotypes": g,
-                  "variants": variants(_table(os.path.join(travail, "qc_positions.tsv")),
-                                       rapport, g, table),
+                  "variants": variants(positions, rapport, g, table),
                   "annotations": annotations(rapport, meta, tr, table)}
     except ValueError as e:
         sys.exit("sorties structurees refusees : %s" % e)

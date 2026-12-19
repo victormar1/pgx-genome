@@ -115,7 +115,7 @@
 
     <rect x="8" y="438" width="334" height="34" rx="5" fill="#fff" stroke="#17332B"/>
     <text x="175" y="452" text-anchor="middle" font-weight="700"><tspan fill="#1B9E77">7 · </tspan>Compte rendu</text>
-    <text x="175" y="465" text-anchor="middle" font-size="8.5" fill="#5F726B">report.json + perimetre.json · 13 gènes rapportés</text>
+    <text x="175" y="465" text-anchor="middle" font-size="8.5" fill="#5F726B">rapport, périmètre et allèles du VCF · 13 gènes rapportés</text>
 
     <rect x="352" y="438" width="340" height="34" rx="5" fill="#fff" stroke="#17332B"/>
     <text x="522" y="452" text-anchor="middle" font-weight="700">Provenance <tspan font-weight="400" font-size="8.5" fill="#5F726B">(toujours exécutée)</tspan></text>

@@ -369,8 +369,16 @@ le génotype se conserve, l'annotation se refait quand le référentiel change.
 | Statut d'un génotype | `rendu`, `reserve` (positions non lues, comptées dans `motif`), `ambigu` (toutes les lectures, séparées par ` \| `), `non_rendu` |
 | rsID | donné quand il existe ; 21 positions des gènes du périmètre n'en ont pas, la clé d'un variant est donc `chrom`, `pos`, `ref`, `alt` |
 | CYP2D6, HLA-A, HLA-B | aucune ligne de variant : l'appel vient de Cyrius et d'OptiType, pas du fichier de variants |
+| Allèles de `variants.tsv` | `ref` et `alt` proviennent de la ligne du VCF. `genotype` conserve l'ordre et le séparateur des allèles, y compris sur un site décomposé en plusieurs lignes. |
 | Variant vu puis écarté | listé avec `retenue` à `non` et le motif du contrôle qualité |
 | Périmètre | celui du compte rendu, par la même logique : les deux ne peuvent pas se contredire |
+
+Dans `qc_positions.tsv`, `ref_catalogue` et `alt_catalogue` décrivent les
+définitions de référence. Si le VCF comporte plusieurs lignes au même site,
+`appels_multiples` conserve les triplets `[REF, ALT, GT]` dans l'ordre du
+fichier. Le jugement de qualité reste commun au site. Pour reprendre une
+ancienne table de variants, rejouer le contrôle qualité depuis le VCF.
+L'ancien `qc_positions.tsv` seul ne permet pas de retrouver ces triplets.
 
 Un compte rendu complet, contexte épilepsie : les médicaments concernés en tête,
 les treize gènes du périmètre, les positions du core panel rendues en génotype

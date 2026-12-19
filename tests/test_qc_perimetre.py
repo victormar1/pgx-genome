@@ -6,6 +6,7 @@ celles qui empechent un faux genotype de reference de sortir.
 Chaque test porte en commentaire le defaut qu'il empeche, par exemple un faux
 CYP4F2*17 dans une region ou trois genes se ressemblent.
 """
+import csv
 import gzip
 import io
 import json
@@ -744,10 +745,29 @@ class VcfQualifie(unittest.TestCase):
         with open(p("qualifie.vcf"), encoding="utf-8") as fh:
             gts = [(int(c[1]), c[4], c[9]) for c in
                    (l.rstrip("\n").split("\t") for l in fh if not l.startswith("#"))]
-        with open(p("qc_positions.tsv"), encoding="utf-8") as fh:
-            lignes = [l.rstrip("\n").split("\t") for l in fh]
-        tsv = {int(r[lignes[0].index("pos")]): dict(zip(lignes[0], r)) for r in lignes[1:]}
+        with open(p("qc_positions.tsv"), encoding="utf-8", newline="") as fh:
+            tsv = {int(r["pos"]): r for r in csv.DictReader(fh, delimiter="\t")}
         return gts, tsv
+
+    def test_le_genotype_se_decode_avec_les_alleles_du_vcf(self):
+        import resultats
+        _, tsv = self.execute([(100, "G,T", "2|1:99:30:0,15,15"),
+                               (200, "A", "0/1:99:30:15,15")], {100: 30, 200: 30})
+        v = resultats.variants(tsv.values(), {}, [{"gene": "TPMT", "source": "PharmCAT"}],
+                               {"TPMT": "HGNC:12014"})
+        self.assertEqual([(x["alt"], x["genotype"]) for x in v], [("G,T", "T|G"), ("A", "C/A")])
+        self.assertEqual(tsv[100]["alt"], "G,T")
+        self.assertEqual(tsv[100]["alt_catalogue"], "T")
+
+    def test_le_variant_de_chaque_ligne_est_conserve_meme_apres_masquage(self):
+        import resultats
+        _, tsv = self.execute([(100, "T", "0/0:99:30:30,0"), (100, "G", "0/1:99:30:15,15"),
+                               (200, "CCT", "0/1:99:30:15,15"), (200, "T", "1/1:5:30:0,30")],
+                              {100: 30, 200: 30})
+        v = resultats.variants(tsv.values(), {}, [{"gene": "TPMT", "source": "PharmCAT"}],
+                               {"TPMT": "HGNC:12014"})
+        self.assertEqual([(x["genotype"], x["retenue"]) for x in v],
+                         [("C/G", "oui"), ("C/CCT", "non"), ("T/T", "non")])
 
     def test_un_enregistrement_douteux_masque_toute_la_position(self):
         gts, tsv = self.execute(

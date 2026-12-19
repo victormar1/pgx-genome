@@ -177,6 +177,10 @@ class Variants(unittest.TestCase):
             position("CYP2C19", 1, "rs1", "C", "T", "0/0"),
             position("CYP2C19", 2, "rs2", "C", "T", "", statut="reference, lue")]), [])
 
+    def test_un_indice_sans_allele_ne_sort_pas_comme_une_base(self):
+        with self.assertRaisesRegex(ValueError, "indice"):
+            self.rendre([position("CYP2C19", 1, "rs1", "C", "T", "0/2")])
+
     def test_un_site_multiallelique_nomme_l_allele_porte(self):
         v = self.rendre([position("CYP2C19", 5, "rs5", "G", "A,C", "0/2")])
         self.assertEqual(v[0]["genotype"], "G/C")
@@ -352,7 +356,8 @@ class Execution(unittest.TestCase):
     def positions(self, lignes):
         with open(os.path.join(self.travail, "qc_positions.tsv"), "w",
                   encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(position("", 0, "", "", "", "")),
+            w = csv.DictWriter(fh, fieldnames=list(position("", 0, "", "", "", ""))
+                               + ["ref_catalogue", "alt_catalogue", "appels_multiples"],
                                delimiter="\t")
             w.writeheader()
             w.writerows(lignes)
@@ -372,6 +377,14 @@ class Execution(unittest.TestCase):
             brut = fh.read()
         self.assertNotIn("\r", brut)
         return list(csv.DictReader(brut.splitlines(), delimiter="\t"))
+
+    def test_l_ancien_format_ne_permet_pas_de_decoder_les_alleles(self):
+        with open(os.path.join(self.travail, "qc_positions.tsv"), "w") as fh:
+            fh.write("ref\talt\tgenotype\tenregistrements\nA\tG,T\t0/1\t1\n")
+        r = self.lancer()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("relancer le controle qualite", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "ECH.variants.tsv")))
 
     def test_les_trois_fichiers_se_rejoignent_par_l_identifiant(self):
         r = self.lancer()

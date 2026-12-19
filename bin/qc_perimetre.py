@@ -424,7 +424,14 @@ def main():
         retenue = statut in RETENUS
         lignes_qc.append({
             "chrom": cle[0], "pos": cle[1], "rsid": info["rsid"],
-            "ref": info["ref"], "alt": info["alt"], "genes": ",".join(info["genes"]),
+            # Les indices GT designent les alleles de CET enregistrement.
+            "ref": champs[3] if champs else "", "alt": champs[4] if champs else "",
+            "ref_catalogue": info["ref"], "alt_catalogue": info["alt"],
+            "genes": ",".join(info["genes"]),
+            # Le jugement est unique par position. Le rendu doit toutefois
+            # retrouver chaque appel du VCF, dans l'ordre et avant masquage.
+            "appels_multiples": json.dumps([[c[3], c[4], genotype(c)[0]] for c in groupe],
+                                            separators=(",", ":")) if len(groupe) > 1 else "",
             "enregistrements": len(groupe),
             "genotype": gt or "", "GQ": "" if gq is None else gq,
             "profondeur_alignement": "" if lu is None else lu,
